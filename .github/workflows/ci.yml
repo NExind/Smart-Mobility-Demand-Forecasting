@@ -58,7 +58,7 @@ jobs:
 
   python-test:
     name: Python ML Auth Tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -82,7 +82,7 @@ jobs:
 
   python-audit:
     name: Python Security Audit (pip-audit)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout repository
