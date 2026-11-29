@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard — Smart Mobility Demand Forecasting</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <script defer src="/js/api.js"></script>
+  <script defer src="/js/layout.js"></script>
+  <script defer src="/js/pages/dashboard.js"></script>
+</head>
+<body>
+  <header id="app-header" class="app-header"></header>
+  <main id="page-content" class="container">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Operations Dashboard</h1>
+        <p id="welcome-subtitle" class="page-subtitle">Loading workspace...</p>
+      </div>
+      <div id="quick-actions" class="btn-row"></div>
+    </div>
+
+    <div id="dashboard-alert" class="alert hidden" role="alert"></div>
+
+    <section class="card" aria-labelledby="health-heading">
+      <h2 id="health-heading" class="card-title">System Health</h2>
+      <div id="health-status" class="btn-row">
+        <span class="badge">Checking services...</span>
+      </div>
+    </section>
+
+    <section id="rider-redirect-card" class="card hidden">
+      <h2 class="card-title">Simplified Rider Experience</h2>
+      <p>Your account is registered as a Rider. Visit the Simplified Rider Dashboard to inspect recent network demand levels and estimate hourly demand for your trip.</p>
+      <a href="/rider" class="btn btn-primary">Open Rider Insights</a>
+    </section>
+
+    <section id="operator-kpis" class="hidden" aria-label="Prediction Summary Metrics">
+      <div class="grid-kpis">
+        <article class="kpi-card">
+          <div class="kpi-label">Saved Predictions</div>
+          <div id="kpi-total" class="kpi-value">0</div>
+          <div id="kpi-scope" class="kpi-meta">-</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-label">Average Forecast Demand</div>
+          <div id="kpi-avg" class="kpi-value">0</div>
+          <div class="kpi-meta">Bicycle trips / hour</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-label">Peak Forecast Observed</div>
+          <div id="kpi-peak" class="kpi-value">0</div>
+          <div class="kpi-meta">Bicycle trips / hour</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-label">Increase Capacity Alerts</div>
+          <div id="kpi-increase" class="kpi-value">0</div>
+          <div class="kpi-meta">&ge; +15% vs baseline</div>
+        </article>
+      </div>
+
+      <section class="card" aria-labelledby="recent-heading">
+        <div class="page-header">
+          <h2 id="recent-heading" class="card-title">Recent Predictions</h2>
+          <a href="/history" class="btn btn-secondary btn-sm">View Full History</a>
+        </div>
+        <div id="recent-container" class="table-wrap"></div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>
