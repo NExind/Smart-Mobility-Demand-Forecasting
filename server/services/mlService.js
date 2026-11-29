@@ -74,33 +74,38 @@ async function predictDemand(payload) {
   }
 
   let response;
-  try {
-    response = await fetch(`${baseUrl}/predict`, {
-      method: 'POST',
-      headers: requestHeaders,
-      body: JSON.stringify(payload),
-      signal: controller.signal
-    });
-  } catch (err) {
-    if (err && err.name === 'AbortError') {
-      throw new GatewayTimeoutError(`ML service timed out after ${timeoutMs}ms`);
-    }
-    throw new ServiceUnavailableError('ML prediction service is unavailable');
-  } finally {
-    clearTimeout(timer);
-  }
-
   let parsed;
   try {
-    parsed = await response.json();
-  } catch {
-    if (!response.ok && response.status === 503) {
-      throw new ServiceUnavailableError('ML service unavailable');
+    try {
+      response = await fetch(`${baseUrl}/predict`, {
+        method: 'POST',
+        headers: requestHeaders,
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+    } catch (err) {
+      if (controller.signal.aborted || (err && err.name === 'AbortError')) {
+        throw new GatewayTimeoutError(`ML service timed out after ${timeoutMs}ms`);
+      }
+      throw new ServiceUnavailableError('ML prediction service is unavailable');
     }
-    if (response.status === 401 || response.status === 403) {
-      throw new BadGatewayError('ML service authentication failed');
+
+    try {
+      parsed = await response.json();
+    } catch (err) {
+      if (controller.signal.aborted || (err && err.name === 'AbortError')) {
+        throw new GatewayTimeoutError(`ML service timed out after ${timeoutMs}ms`);
+      }
+      if (!response.ok && response.status === 503) {
+        throw new ServiceUnavailableError('ML service unavailable');
+      }
+      if (response.status === 401 || response.status === 403) {
+        throw new BadGatewayError('ML service authentication failed');
+      }
+      throw new BadGatewayError('ML service returned an invalid JSON response');
     }
-    throw new BadGatewayError('ML service returned an invalid JSON response');
+  } finally {
+    clearTimeout(timer);
   }
 
   if (!response.ok) {

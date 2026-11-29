@@ -99,6 +99,30 @@ describe('ML Integration & Prediction Creation API', () => {
     assert.equal(res.body.error.code, 'ML_SERVICE_TIMEOUT');
   });
 
+  it('maps delayed response-body timeout (after headers arrive promptly) to 504 without persisting', async () => {
+    const operator = await createUserInDB({
+      email: 'op3body@example.com',
+      role: ROLES.OPERATOR
+    });
+    const { agent } = await loginAs(ctx.app, operator.email);
+
+    process.env.ML_REQUEST_TIMEOUT_MS = '80';
+    ctx.mockML.setHandler(async (_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.write('{"input":');
+      await new Promise((r) => setTimeout(r, 250));
+      if (!res.writableEnded && !res.destroyed) {
+        res.end('{"incomplete":true}');
+      }
+    });
+
+    const res = await agent.post('/api/predictions').send(buildValidPredictionInput());
+    assert.equal(res.status, 504);
+    assert.equal(res.body.success, false);
+    assert.equal(res.body.error.code, 'ML_SERVICE_TIMEOUT');
+    assert.equal(await PredictionHistory.countDocuments({}), 0);
+  });
+
   it('maps Python ML 422 holiday mismatch and 502 invalid response gracefully', async () => {
     const operator = await createUserInDB({
       email: 'op4@example.com',
