@@ -1,8 +1,41 @@
-# Smart Mobility Demand Forecasting and Capacity Allocation
+# Smart Mobility Demand Forecasting
 
-Predict hourly shared-bicycle demand using weather, time, and seasonal context — and generate capacity recommendations to optimize bicycle fleet availability across urban stations. All predictions and audit trails are persisted to MongoDB.
+Full-stack web application combining a **Node.js / Express** application backend, **MongoDB (Mongoose)** persistence, **Vanilla HTML5 / CSS3 / JavaScript** frontend, and an internal **Python FastAPI + Scikit-Learn** machine learning inference microservice.
 
-> **Scope Note:** This repository provides an **API-only implementation** (FastAPI + Scikit-Learn + MongoDB). A frontend/user interface is intentionally omitted at this stage and will be developed separately. Users interact with the service via Postman, direct HTTP requests, or the built-in interactive Swagger UI (`/docs`).
+## Web Application Quick Start
+
+1. Configure environment variables: copy `.env.example` to `.env` and set `MONGODB_URI`, `JWT_SECRET`, and `ML_SERVICE_URL=http://127.0.0.1:8000` (keep `MONGODB_ENABLED=false` for the Python service).
+2. Install dependencies:
+   ```bash
+   npm install
+   pip install -r requirements.txt
+   ```
+3. Start the Python ML microservice (Terminal 1):
+   ```powershell
+   $env:MONGODB_ENABLED="false"
+   uvicorn main:app --host 127.0.0.1 --port 8000
+   ```
+4. Start the Node.js application server (Terminal 2):
+   ```bash
+   npm start
+   ```
+5. Run automated backend & frontend route tests:
+   ```bash
+   npm test
+   ```
+
+- Detailed API documentation: [`docs/API.md`](docs/API.md)
+- Dual-service setup, MongoDB, and deployment guide: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
+- System & ML architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- Model details & inference notes: [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md) · [`docs/INFERENCE_GUIDE.md`](docs/INFERENCE_GUIDE.md)
+
+---
+
+## Overview — Shared-Bicycle Demand Forecasting and Capacity Allocation
+
+Predict hourly shared-bicycle demand using weather, time, and seasonal context — and generate capacity recommendations to optimize bicycle fleet availability across urban stations. All user accounts and prediction records are persisted by Node.js to MongoDB while Python FastAPI serves ML inference.
+
+> **Architecture Note:** Browser traffic is served exclusively by Node.js/Express (`client/` + `/api/*`), which authenticates users, enforces role-based access control, stores user-scoped history in MongoDB, and invokes Python FastAPI (`main.py`, `MONGODB_ENABLED=false`) internally for machine learning inference.
 
 ---
 

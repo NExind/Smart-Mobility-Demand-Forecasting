@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Register — Smart Mobility Demand Forecasting</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <script defer src="/js/api.js"></script>
+  <script defer src="/js/layout.js"></script>
+  <script defer src="/js/pages/register.js"></script>
+</head>
+<body>
+  <header id="app-header" class="app-header"></header>
+  <main class="auth-container">
+    <section class="auth-card" aria-labelledby="register-heading">
+      <h1 id="register-heading" class="page-title">Create Account</h1>
+      <p class="page-subtitle">New public registrations start with the Rider role. Administrators can assign Operator or Admin roles later.</p>
+      <div id="register-alert" class="alert hidden" role="alert"></div>
+      <form id="register-form" novalidate>
+        <div class="form-group">
+          <label for="name">Full Name</label>
+          <input id="name" name="name" type="text" autocomplete="name" required minlength="2" maxlength="100" placeholder="Jane Doe">
+        </div>
+        <div class="form-group">
+          <label for="email">Email Address</label>
+          <input id="email" name="email" type="email" autocomplete="email" required placeholder="jane@example.com">
+        </div>
+        <div class="form-group">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="At least 8 characters">
+        </div>
+        <div class="form-group">
+          <label for="confirmPassword">Confirm Password</label>
+          <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="Repeat password">
+        </div>
+        <div class="btn-row">
+          <button id="register-submit" type="submit" class="btn btn-primary">Register</button>
+          <a href="/login" class="btn btn-secondary">Back to Login</a>
+        </div>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

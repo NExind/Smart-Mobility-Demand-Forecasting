@@ -1,63 +1,36 @@
 # System Architecture & Technical Specifications
 
 **Project:** Smart Mobility Demand Forecasting and Capacity Allocation  
-**Implementation:** API-First Backend (FastAPI + Scikit-Learn + MongoDB)
+**Implementation:** Full-Stack Web Application (`Browser -> Node.js/Express -> MongoDB` & `Node.js/Express -> Python FastAPI ML Service`)
 
 ---
 
 ## 1. High-Level System Overview
 
+> **Note:** For detailed REST endpoint contracts and multi-service deployment setup, also see [`API.md`](API.md) and [`DEPLOYMENT.md`](DEPLOYMENT.md).
+
 ```
                 ┌───────────────────────────────────────────────┐
-                │          Client (Postman / ngrok)             │
+                │   Browser (Vanilla HTML5 / CSS3 / JS UI)      │
                 └───────────────────────┬───────────────────────┘
-                                        │ HTTP POST /predict (JSON)
+                                        │ HTTPS / HttpOnly JWT Cookie
                                         ▼
 ┌───────────────────────────────────────────────────────────────────────────────┐
-│ FastAPI Application (main.py)                                                 │
-│                                                                               │
-│  1. Pydantic Request Validation                                               │
-│     - 12 fields (date, hour, weather, temp, sunshine, holiday, season)        │
-│     - Range & consistency checks (min_temp <= temp <= max_temp)               │
-│                                                                               │
-│  2. Feature Engineering                                                       │
-│     - Cyclic Sin/Cos encodings for hour, weekday, month, day of year          │
-│     - Weekend and holiday indicators                                          │
-│                                                                               │
-│  3. Warning Classification                                                    │
-│     - Training vs. evaluation vs. extrapolation date boundaries                │
-│     - Historical holiday consistency checks                                   │
-│                                                                               │
-│  4. Two-Stage ML Inference                                                    │
-│     ┌───────────────────────────────────────────────────────────────┐         │
-│     │ Stage 1: Contextual Clustering (K-Means, 4 Profiles)          │         │
-│     │ StandardScaler + OneHotEncoder -> K-Means -> demand_profile   │         │
-│     └───────────────────────────────┬───────────────────────────────┘         │
-│                                     │                                         │
-│     ┌───────────────────────────────▼───────────────────────────────┐         │
-│     │ Stage 2: Hourly Demand Regression                             │         │
-│     │ ColumnTransformer + HistGradientBoostingRegressor             │         │
-│     │ Output: Predicted Hourly Departures                           │         │
-│     └───────────────────────────────┬───────────────────────────────┘         │
-│                                     │                                         │
-│  5. Operational Baseline & Capacity Allocation                                │
-│     - Weekday-Hour Baseline lookup & % difference                             │
-│     - Concurrency estimation (turnover = 60 / avg_duration)                   │
-│     - Safety buffer application (recommended capacity)                        │
-│     - Top-station pickup share distribution                                   │
-│                                                                               │
-│  6. Database Persistence                                                      │
-│     - Reusable PyMongo client                                                 │
-│     - BSON conversion with UTC timestamp ('Z' suffix)                         │
-└───────────────────────┬───────────────────────────────────────────────┬───────┘
-                        │                                               │
-                        ▼                                               ▼
-         ┌───────────────────────────────┐               ┌───────────────────────────────┐
-         │ Production Artifact (.pkl)    │               │ MongoDB Persistence           │
-         │ - Fitted KMeans & Pipeline    │               │ - smart_mobility db           │
-         │ - Baseline lookup (168 bins)  │               │ - prediction_history coll     │
-         │ - Station shares (146 bins)   │               │                               │
-         └───────────────────────────────┘               └───────────────────────────────┘
+│ Node.js / Express Application Backend (server/)                               │
+│  - Authentication (bcrypt + JWT HttpOnly cookies + login rate limiter)        │
+│  - RBAC Enforcement (Admin, Operator, Rider)                                  │
+│  - Input Validation, Helmet CSP, Same-Origin & Operator-Injection Guards      │
+│  - User & Prediction History CRUD + Rider Insights                            │
+└───────────────────────┬───────────────────────────────────────┬───────────────┘
+                        │ Mongoose (Users + History)            │ Internal HTTP POST /predict (12 fields)
+                        ▼                                       ▼
+         ┌───────────────────────────────┐      ┌──────────────────────────────────────────────┐
+         │ MongoDB (smart_mobility)      │      │ Python FastAPI ML Service (main.py)          │
+         │ - users                       │      │ - MONGODB_ENABLED=false (stateless ML only)  │
+         │ - prediction_history (userId) │      │ - Feature Engineering + Warnings             │
+         └───────────────────────────────┘      │ - K-Means + HistGradientBoosting (.pkl)      │
+                                                │ - Baseline, Capacity & Station Allocation    │
+                                                └──────────────────────────────────────────────┘
 ```
 
 ---
@@ -108,56 +81,13 @@ Where $\omega_{s, \text{dow}, \text{hour}}$ is the empirical proportion of depar
 
 ---
 
-## 4. Database Schema (MongoDB)
+## 4. Database Schema (MongoDB via Mongoose)
 
-Predictions are stored in collection `prediction_history` within database `smart_mobility`:
+Application collections reside in database `smart_mobility`:
 
-```json
-{
-  "_id": ObjectId("6b011cb626066ae1b38a6f41"),
-  "input": {
-    "date": "2023-11-07",
-    "hour": 8,
-    "temperature": 4.5,
-    "max_temperature": 7.0,
-    "min_temperature": 2.0,
-    "wind_speed": 4.2,
-    "precipitation": 0.0,
-    "humidity": 80.0,
-    "weather": 1,
-    "sunshine": 30.0,
-    "season": 4,
-    "is_holiday": false
-  },
-  "prediction": {
-    "predicted_hourly_bicycle_trips": 41.04,
-    "demand_profile": "Contextual demand profile 1",
-    "profile_average_demand": 20.57,
-    "profile_description": "...",
-    "profile_statistics": { ... }
-  },
-  "baseline": {
-    "weekday_hour_baseline_demand": 35.48,
-    "difference_from_baseline_pct": 15.67
-  },
-  "capacity": {
-    "recommendation": "Increase bicycle availability",
-    "estimated_concurrent_bicycles": 10.04,
-    "recommended_concurrent_capacity": 12.05,
-    "mean_trip_duration_minutes": 14.68,
-    "safety_buffer_pct": 20
-  },
-  "station_allocation": {
-    "day_of_week": 1,
-    "hour": 8,
-    "total_allocated_stations": 8,
-    "stations": [ ... ]
-  },
-  "training_period": {
-    "start": "2023-01-01 04:00:00",
-    "end": "2023-10-19 23:00:00"
-  },
-  "warnings": [],
-  "created_at": ISODate("2026-11-21T04:23:18.231Z")
-}
-```
+- **`users`**: `_id`, `name`, `email` (unique index), `passwordHash` (`select: false`), `role` (`Admin` | `Operator` | `Rider`), `isActive`, `createdAt`, `updatedAt`.
+- **`prediction_history`**: `_id`, `userId` (indexed ref to `users._id`), `input` (original 12-field ML request, immutable), `response` (complete ML output object, immutable), `title`, `notes`, `createdAt`, `updatedAt`.
+
+When `POST /api/predictions` runs, Node.js persists `{ userId, input, response, title, notes }`. The Python FastAPI service runs with `MONGODB_ENABLED=false` to avoid duplicate unowned prediction writes.
+
+See [`API.md`](API.md) for the exact request/response payloads and [`DEPLOYMENT.md`](DEPLOYMENT.md) for MongoDB setup.
