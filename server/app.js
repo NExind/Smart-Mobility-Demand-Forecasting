@@ -43,7 +43,7 @@ function createApp() {
         if (!origin) {
           return callback(null, true);
         }
-        const normalized = origin.replace(/\/+$/, '');
+        const normalized = origin.replace(/\/+$/, '').toLowerCase();
         if (config.corsOrigins.includes(normalized)) {
           return callback(null, true);
         }

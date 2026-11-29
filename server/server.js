@@ -12,6 +12,7 @@ async function startServer() {
       `[Server] Smart Mobility Web Backend listening on http://127.0.0.1:${config.port} (${config.nodeEnv})`
     );
   });
+  server.requestTimeout = Math.max(server.requestTimeout || 300000, config.mlRequestTimeoutMs + 15000);
 
   const shutdown = async (signal) => {
     console.log(`[Server] Received ${signal}, shutting down cleanly...`);

@@ -123,6 +123,7 @@ function buildMockMLResponse(payload = {}, overrides = {}) {
 
 function createMockMLServer() {
   let lastRequestBody = null;
+  let lastRequestHeaders = null;
   let customHandler = null;
 
   const server = http.createServer((req, res) => {
@@ -142,6 +143,7 @@ function createMockMLServer() {
 
       if (req.url === '/predict' && req.method === 'POST') {
         lastRequestBody = parsedBody;
+        lastRequestHeaders = { ...req.headers };
         if (customHandler) {
           await customHandler(req, res, parsedBody);
           return;
@@ -152,6 +154,11 @@ function createMockMLServer() {
       }
 
       if (req.url === '/health' && req.method === 'GET') {
+        lastRequestHeaders = { ...req.headers };
+        if (customHandler) {
+          await customHandler(req, res, null);
+          return;
+        }
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ status: 'healthy', model_loaded: true }));
         return;
@@ -175,12 +182,14 @@ function createMockMLServer() {
         server.close(() => resolve());
       }),
     getLastPayload: () => lastRequestBody,
+    getLastHeaders: () => lastRequestHeaders,
     setHandler: (fn) => {
       customHandler = fn;
     },
     resetHandler: () => {
       customHandler = null;
       lastRequestBody = null;
+      lastRequestHeaders = null;
     }
   };
 }
@@ -212,6 +221,7 @@ async function setupSuite(dbSuffix) {
       await PredictionHistory.deleteMany({});
       mockML.resetHandler();
       process.env.ML_SERVICE_URL = `http://127.0.0.1:${port}`;
+      delete process.env.ML_SERVICE_TOKEN;
       process.env.ML_REQUEST_TIMEOUT_MS = '1000';
       process.env.LOGIN_RATE_LIMIT_MAX = '100';
     }

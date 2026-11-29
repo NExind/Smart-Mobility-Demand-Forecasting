@@ -45,11 +45,13 @@ Copy `.env.example` to `.env` before running locally (never commit `.env` to Git
 | `COOKIE_NAME` | Auth cookie identifier | `sm_auth_token` |
 | `COOKIE_SECURE` | Set `true` behind HTTPS in production | `false` |
 | `BCRYPT_SALT_ROUNDS` | Password hashing cost factor | `12` |
-| `CORS_ORIGIN` | Allowed frontend origin list | `http://127.0.0.1:3000,http://localhost:3000` |
+| `CORS_ORIGIN` | Allowed frontend origin list (exact match, no trailing slash) | `http://127.0.0.1:3000,http://localhost:3000` |
 | `LOGIN_RATE_LIMIT_WINDOW_MS` | Login limiter window (ms) | `900000` |
 | `LOGIN_RATE_LIMIT_MAX` | Max login tries per window | `10` |
 | `ML_SERVICE_URL` | Internal Python FastAPI URL | `http://127.0.0.1:8000` |
-| `ML_REQUEST_TIMEOUT_MS` | Node-to-Python HTTP timeout | `10000` |
+| `ML_SERVICE_TOKEN` | Shared Node <-> FastAPI auth token (>=32 chars in prod) | `<long-random-hex-string>` |
+| `ML_REQUEST_TIMEOUT_MS` | Node-to-Python HTTP timeout | `10000` (local) / `85000` (Render Free) |
+| `ENVIRONMENT` | Python environment marker (`production` fails closed without token) | `development` |
 | `MONGODB_ENABLED` | Python DB write toggle | `false` |
 
 ---
@@ -72,7 +74,7 @@ pip install -r requirements.txt
 
 **Terminal 1 — Python ML Service (inference-only mode):**
 ```powershell
-# PowerShell (Windows)
+# PowerShell (Windows) — set matching ML_SERVICE_TOKEN in .env or shell to enforce auth locally
 $env:MONGODB_ENABLED="false"
 uvicorn main:app --host 127.0.0.1 --port 8000
 ```
@@ -80,6 +82,7 @@ uvicorn main:app --host 127.0.0.1 --port 8000
 # Bash (Linux/macOS)
 MONGODB_ENABLED=false uvicorn main:app --host 127.0.0.1 --port 8000
 ```
+*(In local development, `ML_SERVICE_TOKEN` is optional for standalone Python convenience; if set in `.env` or shell, both services automatically enforce `X-ML-Service-Token` verification. In production, missing tokens fail closed.)*
 
 **Terminal 2 — Node.js Application Backend & Frontend:**
 ```bash
@@ -103,26 +106,51 @@ npm run seed
 
 ### Automated Tests
 ```bash
+# Node.js backend & route tests (isolated smart_mobility_test_* DBs + mock ML)
 npm test
+
+# Python FastAPI service-authentication tests
+pytest tests/ml_auth_test.py
 ```
-Tests run against isolated `smart_mobility_test_*` databases and a local HTTP mock for the Python ML service, dropping test databases when done.
 
 ---
 
-## 5. Production Multi-Service Deployment Architecture
+## 5. Production Multi-Service Deployment Architecture (Render)
 
-Deploy as **two cooperating services** plus a **private managed MongoDB database**:
+Never assume Render Free tier supports Private Services — Render restricts private networking (`type: pserv`) to **paid plans** (`Starter` and above). Choose one of the two documented Render configurations below depending on budget and reliability needs:
 
-1. **Python ML Inference Service (Private / Internal Service)**
-   - **Runtime:** Python (`requirements.txt`), start command `uvicorn main:app --host 0.0.0.0 --port $PORT`.
-   - **Environment:** `MONGODB_ENABLED=false`. No `MONGODB_URI` needed on this service.
-   - **Network Exposure:** Deploy on an internal/private network (e.g., Render Private Service or internal Docker/Kubernetes Service DNS such as `http://ml-service:8000`). Do not expose it directly to end users.
+### Option A — Free Demonstration Deployment ([`render.yaml`](../render.yaml))
 
-2. **Node.js Web Application Service (Public HTTPS Service)**
-   - **Runtime:** Node.js (`package.json`), build `npm ci --omit=dev`, start `npm start`.
-   - **Serves:** Static vanilla frontend (`client/`) + `/api/*` REST API under unified origin (eliminates cross-domain cookie friction).
-   - **Environment:** `NODE_ENV=production`, `COOKIE_SECURE=true`, strong 64-byte `JWT_SECRET`, `CORS_ORIGIN=https://<your-app-domain>`, private `MONGODB_URI`, internal `ML_SERVICE_URL=http://<private-ml-host>:<port>`.
-   - **TLS & Proxy:** Behind Render/Nginx TLS terminator (`trust proxy` automatically enabled when `NODE_ENV=production`).
+Intended **only for intermittent academic or portfolio demonstrations**, not reliable production traffic:
+- **Node.js Web Service (`smart-mobility-web`, `type: web`, `plan: free`):** Public HTTPS frontend (`client/`) + REST API (`/api/*`).
+- **Python FastAPI ML Service (`smart-mobility-ml`, `type: web`, `plan: free`):** Public Web Service endpoint protected on `/predict` and `/history*` by constant-time `X-ML-Service-Token` validation (`ML_SERVICE_TOKEN`), leaving only `/health` and `/` public for Render health probes.
+- **Database:** MongoDB Atlas `M0` Free cluster.
 
-3. **MongoDB Database**
-   - Private Atlas cluster or VPC-restricted MongoDB instance accessible only from the Node.js application service.
+**Render Free-Tier Constraints & Limitations:**
+- **750 shared workspace instance hours/month:** Render's 750 free hours/month are **shared across all Free services in your workspace**. Running two free services continuously (`2 × 730 = 1,460` hrs/mo) would exhaust the allowance roughly halfway through the month. Rely on automatic idle spin-down and do not attach continuous keep-alive pingers to both services.
+- **~60-second cold start & end-to-end timeout chain:** Free instances spin down after inactivity and take approximately **1 minute** to wake up (plus ~2–5s for cold model load & first inference under 0.1 CPU). Therefore `render.yaml` raises `ML_REQUEST_TIMEOUT_MS` to **`85000` (85s)**, and `server.js` guarantees `server.requestTimeout >= ML_REQUEST_TIMEOUT_MS + 15000` (`300s` default in Node >=20), while staying within Render's ~100s edge request ceiling. Note that if both services wake cold back-to-back or Python startup exceeds ~95s, the first request may still time out; visiting `/dashboard` (`GET /api/health`) first initiates ML wakeup asynchronously.
+- **512 MB RAM & 0.1 CPU:** Measured single-worker `uvicorn` RSS is **~230 MB** (`0.72 MB` `.pkl` artifact; `~112 MB` Python heap allocations), leaving sufficient headroom below `512 MB` **only when running a single worker** (`OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`; never increase `--workers` > 1 on Free instances). `0.1 CPU` limits concurrent prediction throughput and amplifies cold-start import latency.
+- **No private network:** Because Free instances lack private DNS, `ML_SERVICE_URL` uses the Python service's public `https://<ml-service>.onrender.com` URL. Setting `ENVIRONMENT=production` (or `RENDER=true`) plus a strong >=32-character `ML_SERVICE_TOKEN` on **both** services ensures unauthenticated internet callers cannot execute `/predict`.
+- **Atlas IP Allowlist:** Free Web Services share dynamic outbound IPs, so M0 demos typically require temporary Atlas IP allowlist rules during demo windows (replace with restricted egress IPs / VPC peering in production).
+
+### Option B — Reliable Production Hosting ([`render.private.yaml`](../render.private.yaml))
+
+Recommended for reliable, low-latency, multi-user hosting:
+- **Node.js Web Service (`smart-mobility-web`, `type: web`, `plan: starter`+):** Always-on public HTTPS service (`ML_REQUEST_TIMEOUT_MS=15000`) — no spin-down delays or shared 750-hour exhaustion.
+- **Python FastAPI ML Service (`smart-mobility-ml`, `type: pserv`, `plan: starter`+):** Render Private Service (no public URL; unreachable from the internet). Node.js connects over Render's internal network (`ML_SERVICE_URL=http://<private-service-host>:<port>`) **plus** `ML_SERVICE_TOKEN` defense-in-depth.
+- **Database:** Paid MongoDB Atlas tier (`M10`+ or IP-restricted cluster) with static outbound IPs / private networking allowlisted strictly to the Node.js service.
+
+**Cost & Plan Requirements:**
+- Render Private Services (`type: pserv`) and always-on Web Services are **not available on Free tier** and require paid instance plans (`Starter`+ per service) plus any applicable MongoDB Atlas tier.
+
+---
+
+## 6. Production Configuration Checklist
+
+Verify every setting below before deploying:
+1. **`CORS_ORIGIN`:** Must match the exact browser origin(s), e.g. `https://smart-mobility-web.onrender.com` (no trailing slash). Missing `CORS_ORIGIN` fails `validateEnv()` in production and would block same-origin browser `POST`/`PATCH`/`DELETE` requests.
+2. **`COOKIE_SECURE`:** Set `COOKIE_SECURE=true` (also automatic when `NODE_ENV=production`) behind HTTPS; `trust proxy` (`app.set('trust proxy', 1)`) is enabled automatically in production.
+3. **`JWT_SECRET`:** Unique random secret >=32 chars (never the `.env.example` placeholder; `validateEnv()` rejects weak/placeholder values in production).
+4. **`ML_SERVICE_TOKEN`:** Identical random secret >=32 chars configured on **both** Node.js and Python services (`validateEnv()` enforces it in production; FastAPI uses `hmac.compare_digest` and fails closed with `503` if unset or `401`/`403` if missing/invalid).
+5. **`MONGODB_URI` & `MONGODB_ENABLED`:** Set `MONGODB_URI` **only** on the Node.js service (Atlas SCRAM user with least privilege on `smart_mobility`). Keep `MONGODB_ENABLED=false` on Python FastAPI.
+6. **Health Checks:** Render probes `GET /api/health` (Node.js) and `GET /health` (Python Web Service); neither endpoint exposes secrets or prediction inference.

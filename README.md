@@ -410,26 +410,13 @@ Open [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) in your browser.
 
 ## 18. Deployment (Render & ngrok)
 
-### A. Deploy to Render (Web Service)
+### A. Deploy to Render (Two-Service Architecture)
 
-The project is pre-configured for instant deployment on [Render](https://render.com):
+Two Blueprint options are provided and documented in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md):
+- **Option A — Free Demonstration ([`render.yaml`](render.yaml)):** Deploys both Node.js (`smart-mobility-web`) and Python ML (`smart-mobility-ml`) as free Render Web Services backed by MongoDB Atlas, protecting FastAPI `/predict` and `/history*` with a shared `ML_SERVICE_TOKEN` and increasing `ML_REQUEST_TIMEOUT_MS` to `85000` for free-tier ~60s cold starts (note Render's 750 shared workspace hours/month, 512 MB RAM, and 0.1 CPU limits).
+- **Option B — Reliable Paid Production ([`render.private.yaml`](render.private.yaml)):** Deploys `smart-mobility-ml` as a Render Private Service (`type: pserv`, requires paid instance plan) so only the Node.js Web Service can reach FastAPI over Render's private network.
 
-1. **Create Web Service:** Connect your GitHub repository (`NExind/Smart-Mobility-Demand-Forecasting`).
-2. **Environment:** `Python 3`
-3. **Build Command:**
-   ```bash
-   pip install -r requirements.txt
-   ```
-4. **Start Command:**
-   ```bash
-   uvicorn main:app --host 0.0.0.0 --port $PORT
-   ```
-5. **Environment Variables:**
-   - `MONGODB_ENABLED`: `false` (Standalone ML inference mode; no external database required)
-
-Render will automatically bind to the dynamic `$PORT` and expose a public HTTPS URL (e.g. `https://smart-mobility-demand-forecasting.onrender.com`).
-
-Alternatively, use the included [`render.yaml`](render.yaml) for Blueprint deployment.
+Both blueprints use `sync: false` for all secrets (`MONGODB_URI`, `JWT_SECRET`, `CORS_ORIGIN`, `ML_SERVICE_URL`, `ML_SERVICE_TOKEN`) so no credentials are committed.
 
 ### B. Public Tunneling with ngrok (Local Development)
 

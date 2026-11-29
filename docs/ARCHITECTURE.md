@@ -22,13 +22,14 @@
 │  - Input Validation, Helmet CSP, Same-Origin & Operator-Injection Guards      │
 │  - User & Prediction History CRUD + Rider Insights                            │
 └───────────────────────┬───────────────────────────────────────┬───────────────┘
-                        │ Mongoose (Users + History)            │ Internal HTTP POST /predict (12 fields)
+                        │ Mongoose (Users + History)            │ Internal HTTP POST /predict + X-ML-Service-Token
                         ▼                                       ▼
          ┌───────────────────────────────┐      ┌──────────────────────────────────────────────┐
          │ MongoDB (smart_mobility)      │      │ Python FastAPI ML Service (main.py)          │
          │ - users                       │      │ - MONGODB_ENABLED=false (stateless ML only)  │
-         │ - prediction_history (userId) │      │ - Feature Engineering + Warnings             │
-         └───────────────────────────────┘      │ - K-Means + HistGradientBoosting (.pkl)      │
+         │ - prediction_history (userId) │      │ - Constant-time ML_SERVICE_TOKEN auth        │
+         └───────────────────────────────┘      │ - Feature Engineering + Warnings             │
+                                                │ - K-Means + HistGradientBoosting (.pkl)      │
                                                 │ - Baseline, Capacity & Station Allocation    │
                                                 └──────────────────────────────────────────────┘
 ```

@@ -1,6 +1,6 @@
 # REST API Reference — Node.js Application Backend
 
-All browser and client traffic communicates exclusively with the Node.js/Express application server (`/api/*`). The frontend never calls MongoDB or the Python FastAPI service directly.
+All browser and client traffic communicates exclusively with the Node.js/Express application server (`/api/*`). The frontend never calls MongoDB or the Python FastAPI service directly, and internal `POST ${ML_SERVICE_URL}/predict` calls are authenticated using `X-ML-Service-Token` (`ML_SERVICE_TOKEN`, never exposed to browser clients).
 
 ## Conventions
 

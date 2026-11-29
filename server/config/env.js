@@ -21,7 +21,7 @@ function parseOriginList(rawValue) {
   if (!rawValue) return [];
   return String(rawValue)
     .split(',')
-    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .map((origin) => origin.trim().replace(/\/+$/, '').toLowerCase())
     .filter(Boolean);
 }
 
@@ -42,9 +42,24 @@ function validateEnv() {
   }
 
   if (process.env.NODE_ENV === 'production') {
-    if (process.env.JWT_SECRET.length < 32 || process.env.JWT_SECRET.startsWith('change-me')) {
+    const jwtSecret = String(process.env.JWT_SECRET || '').trim();
+    if (jwtSecret.length < 32 || jwtSecret.startsWith('change-me')) {
       throw new Error(
         'JWT_SECRET must be at least 32 characters and changed from the example value in production.'
+      );
+    }
+
+    const mlToken = String(process.env.ML_SERVICE_TOKEN || '').trim();
+    if (!mlToken || mlToken.length < 32 || mlToken.startsWith('change-me')) {
+      throw new Error(
+        'ML_SERVICE_TOKEN must be at least 32 characters and changed from the example value in production.'
+      );
+    }
+
+    const origins = parseOriginList(process.env.CORS_ORIGIN);
+    if (origins.length === 0) {
+      throw new Error(
+        'CORS_ORIGIN must be explicitly configured with your production frontend origin(s).'
       );
     }
   }
@@ -96,6 +111,9 @@ const config = {
   },
   get mlServiceUrl() {
     return String(process.env.ML_SERVICE_URL || '').replace(/\/+$/, '');
+  },
+  get mlServiceToken() {
+    return String(process.env.ML_SERVICE_TOKEN || '').trim();
   },
   get mlRequestTimeoutMs() {
     return parsePositiveInt(process.env.ML_REQUEST_TIMEOUT_MS, 10000);

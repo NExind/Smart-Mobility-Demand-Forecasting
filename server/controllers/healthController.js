@@ -5,7 +5,8 @@ const { asyncHandler } = require('../utils/errors');
 const getHealth = asyncHandler(async (_req, res) => {
   const db = getDatabaseHealth();
   const ml = await checkMLHealth();
-  const healthy = db.connected && ml.reachable && ml.model_loaded !== false;
+  const healthy =
+    db.connected && ml.reachable && ml.model_loaded !== false && ml.status !== 'degraded';
 
   res.status(200).json({
     success: true,

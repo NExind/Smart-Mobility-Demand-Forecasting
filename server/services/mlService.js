@@ -56,18 +56,28 @@ async function predictDemand(payload) {
     throw new ServiceUnavailableError('ML service URL is not configured');
   }
 
+  const serviceToken = config.mlServiceToken;
+  if (config.isProduction && !serviceToken) {
+    throw new ServiceUnavailableError('ML service authentication is not configured');
+  }
+
   const controller = new AbortController();
   const timeoutMs = config.mlRequestTimeoutMs;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  const requestHeaders = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json'
+  };
+  if (serviceToken) {
+    requestHeaders['X-ML-Service-Token'] = serviceToken;
+  }
 
   let response;
   try {
     response = await fetch(`${baseUrl}/predict`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json'
-      },
+      headers: requestHeaders,
       body: JSON.stringify(payload),
       signal: controller.signal
     });
@@ -87,10 +97,16 @@ async function predictDemand(payload) {
     if (!response.ok && response.status === 503) {
       throw new ServiceUnavailableError('ML service unavailable');
     }
+    if (response.status === 401 || response.status === 403) {
+      throw new BadGatewayError('ML service authentication failed');
+    }
     throw new BadGatewayError('ML service returned an invalid JSON response');
   }
 
   if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      throw new BadGatewayError('ML service authentication failed');
+    }
     const detail = extractFastApiDetail(parsed) || `ML service returned HTTP ${response.status}`;
     if (response.status === 422 || response.status === 400) {
       throw new ValidationError(detail);
