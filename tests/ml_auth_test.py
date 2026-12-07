@@ -1,4 +1,3 @@
-import os
 import sys
 from pathlib import Path
 
@@ -31,10 +30,8 @@ def _reset_env(monkeypatch):
         "NODE_ENV",
         "RENDER",
         "ML_SERVICE_REQUIRE_TOKEN",
-        "MONGODB_ENABLED",
     ):
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("MONGODB_ENABLED", "false")
 
 
 def test_predict_succeeds_with_valid_ml_service_token(monkeypatch):
@@ -55,7 +52,7 @@ def test_predict_succeeds_with_valid_ml_service_token(monkeypatch):
     assert data["prediction_record_id"] is None
 
 
-def test_predict_and_history_reject_invalid_token_without_leaking_secret(monkeypatch):
+def test_predict_rejects_invalid_token_without_leaking_secret(monkeypatch):
     _reset_env(monkeypatch)
     secret = "expected-secret-token-9876543210"
     wrong = "wrong-provided-token-0000000000"
@@ -63,37 +60,26 @@ def test_predict_and_history_reject_invalid_token_without_leaking_secret(monkeyp
     main.startup()
 
     client = TestClient(main.app)
-    for method, url, kwargs in (
-        ("POST", "/predict", {"json": VALID_PAYLOAD}),
-        ("GET", "/history", {}),
-        ("GET", "/history/507f1f77bcf86cd799439011", {}),
-    ):
-        res = client.request(
-            method,
-            url,
-            headers={"X-ML-Service-Token": wrong},
-            **kwargs,
-        )
-        assert res.status_code == 403
-        assert secret not in res.text
-        assert wrong not in res.text
+    res = client.post(
+        "/predict",
+        json=VALID_PAYLOAD,
+        headers={"X-ML-Service-Token": wrong},
+    )
+    assert res.status_code == 403
+    assert secret not in res.text
+    assert wrong not in res.text
 
 
-def test_predict_and_history_reject_missing_token_when_configured(monkeypatch):
+def test_predict_rejects_missing_token_when_configured(monkeypatch):
     _reset_env(monkeypatch)
     secret = "configured-ml-service-secret-123456"
     monkeypatch.setenv("ML_SERVICE_TOKEN", secret)
     main.startup()
 
     client = TestClient(main.app)
-    for method, url, kwargs in (
-        ("POST", "/predict", {"json": VALID_PAYLOAD}),
-        ("GET", "/history", {}),
-        ("GET", "/history/507f1f77bcf86cd799439011", {}),
-    ):
-        res = client.request(method, url, **kwargs)
-        assert res.status_code == 401
-        assert secret not in res.text
+    res = client.post("/predict", json=VALID_PAYLOAD)
+    assert res.status_code == 401
+    assert secret not in res.text
 
 
 def test_production_fails_closed_when_ml_service_token_missing(monkeypatch):
@@ -104,9 +90,6 @@ def test_production_fails_closed_when_ml_service_token_missing(monkeypatch):
     client = TestClient(main.app)
     res_predict = client.post("/predict", json=VALID_PAYLOAD)
     assert res_predict.status_code == 503
-
-    res_history = client.get("/history")
-    assert res_history.status_code == 503
 
     res_health = client.get("/health")
     assert res_health.status_code == 200
@@ -160,3 +143,11 @@ def test_health_and_root_stay_usable_without_token_or_leaking_protected_info(mon
     assert body["model_loaded"] is True
     assert body["service_auth"] == {"required": True, "configured": True}
     assert secret not in res_health.text
+
+
+def test_legacy_mongo_history_routes_are_removed(monkeypatch):
+    _reset_env(monkeypatch)
+    main.startup()
+    client = TestClient(main.app)
+    assert client.get("/history").status_code == 404
+    assert "mongodb_enabled" not in client.get("/health").json()

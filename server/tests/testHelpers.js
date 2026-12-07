@@ -1,27 +1,29 @@
 const http = require('http');
-const crypto = require('crypto');
-const bcrypt = require('bcrypt');
+const mysql = require('mysql2/promise');
 const request = require('supertest');
-const { connectDB, disconnectDB } = require('../config/db');
+const { connectDB, disconnectDB, getPool } = require('../config/db');
+const { runMigrations } = require('../db/migrator');
 const { createApp } = require('../app');
 const { User, ROLES } = require('../models/User');
-const { PredictionHistory } = require('../models/PredictionHistory');
 
 function configureTestEnv(dbSuffix = 'default', mlPort = 18000) {
   process.env.NODE_ENV = 'test';
-  process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
-  process.env.JWT_EXPIRES_IN = '1h';
-  process.env.COOKIE_NAME = 'sm_auth_token';
-  process.env.COOKIE_SECURE = 'false';
-  process.env.BCRYPT_SALT_ROUNDS = '4';
   process.env.CORS_ORIGIN = 'http://127.0.0.1:3000,http://localhost:3000';
-  process.env.LOGIN_RATE_LIMIT_WINDOW_MS = '60000';
-  process.env.LOGIN_RATE_LIMIT_MAX = '100';
   process.env.ML_SERVICE_URL = `http://127.0.0.1:${mlPort}`;
   process.env.ML_REQUEST_TIMEOUT_MS = '1000';
-
-  const baseUri = process.env.MONGODB_TEST_URI_BASE || 'mongodb://127.0.0.1:27017';
-  process.env.MONGODB_URI = `${baseUri}/smart_mobility_test_${dbSuffix}`;
+  process.env.DB_HOST = process.env.MYSQL_TEST_HOST || process.env.DB_HOST || '127.0.0.1';
+  process.env.DB_PORT = process.env.MYSQL_TEST_PORT || process.env.DB_PORT || '3306';
+  process.env.DB_USER = process.env.MYSQL_TEST_USER || process.env.DB_USER || 'root';
+  process.env.DB_PASSWORD =
+    process.env.MYSQL_TEST_PASSWORD !== undefined
+      ? process.env.MYSQL_TEST_PASSWORD
+      : process.env.DB_PASSWORD !== undefined
+        ? process.env.DB_PASSWORD
+        : '';
+  process.env.DB_NAME = `smart_mobility_test_${dbSuffix}`;
+  delete process.env.DATABASE_URL;
+  delete process.env.MYSQL_URL;
+  delete process.env.DB_SSL;
 }
 
 function buildValidPredictionInput(overrides = {}) {
@@ -116,7 +118,7 @@ function buildMockMLResponse(payload = {}, overrides = {}) {
       end: '2023-10-19 23:00:00'
     },
     warnings: overrides.warnings || [],
-    created_at: '2026-11-27T04:56:05.563Z',
+    created_at: '2026-12-07T06:00:00.000Z',
     prediction_record_id: null
   };
 }
@@ -199,9 +201,19 @@ async function setupSuite(dbSuffix) {
   const port = await mockML.start();
   configureTestEnv(dbSuffix, port);
 
-  await connectDB(process.env.MONGODB_URI);
-  await User.deleteMany({});
-  await PredictionHistory.deleteMany({});
+  try {
+    await runMigrations({ silent: true });
+    await connectDB();
+
+    const pool = getPool();
+    await pool.query('DELETE FROM prediction_station_allocations');
+    await pool.query('DELETE FROM prediction_history');
+    await pool.query('DELETE FROM users');
+  } catch (err) {
+    await disconnectDB().catch(() => {});
+    await mockML.stop().catch(() => {});
+    throw err;
+  }
 
   const app = createApp();
   return {
@@ -209,21 +221,34 @@ async function setupSuite(dbSuffix) {
     mockML,
     mlPort: port,
     async teardown() {
-      const mongoose = require('mongoose');
-      if (mongoose.connection.readyState === 1) {
-        await mongoose.connection.dropDatabase();
+      const dbName = process.env.DB_NAME;
+      await disconnectDB().catch(() => {});
+      try {
+        const conn = await mysql.createConnection({
+          host: process.env.DB_HOST,
+          port: Number.parseInt(process.env.DB_PORT || '3306', 10),
+          user: process.env.DB_USER,
+          password: process.env.DB_PASSWORD ?? '',
+          allowPublicKeyRetrieval: true
+        });
+        try {
+          await conn.query(`DROP DATABASE IF EXISTS \`${dbName.replace(/`/g, '``')}\``);
+        } finally {
+          await conn.end();
+        }
+      } finally {
+        await mockML.stop();
       }
-      await disconnectDB();
-      await mockML.stop();
     },
     async clearData() {
-      await User.deleteMany({});
-      await PredictionHistory.deleteMany({});
+      const p = getPool();
+      await p.query('DELETE FROM prediction_station_allocations');
+      await p.query('DELETE FROM prediction_history');
+      await p.query('DELETE FROM users');
       mockML.resetHandler();
       process.env.ML_SERVICE_URL = `http://127.0.0.1:${port}`;
       delete process.env.ML_SERVICE_TOKEN;
       process.env.ML_REQUEST_TIMEOUT_MS = '1000';
-      process.env.LOGIN_RATE_LIMIT_MAX = '100';
     }
   };
 }
@@ -231,31 +256,23 @@ async function setupSuite(dbSuffix) {
 async function createUserInDB({
   name = 'Test User',
   email,
-  password = 'Password123!',
   role = ROLES.OPERATOR,
   isActive = true
 }) {
-  const passwordHash = await bcrypt.hash(password, 4);
   return User.create({
     name,
-    email: email.toLowerCase(),
-    passwordHash,
+    email: String(email).toLowerCase(),
     role,
     isActive
   });
 }
 
-async function loginAs(app, email, password = 'Password123!') {
-  const agent = request.agent(app);
-  const res = await agent.post('/api/auth/login').send({ email, password });
-  return { agent, res };
-}
-
 module.exports = {
   ROLES,
+  request,
   setupSuite,
+  createMockMLServer,
   buildValidPredictionInput,
   buildMockMLResponse,
-  createUserInDB,
-  loginAs
+  createUserInDB
 };

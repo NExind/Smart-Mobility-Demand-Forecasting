@@ -1,6 +1,6 @@
 # Smart Mobility Model — Inference Guide
 
-This guide explains how to load and use the `bike_demand_model.pkl` artifact in any standalone Python environment (including local scripts, Kaggle Notebooks, cloud functions, or batch pipelines) without requiring FastAPI or MongoDB.
+This guide explains how to load and use the `bike_demand_model.pkl` artifact in any standalone Python environment (including local scripts, Kaggle Notebooks, cloud functions, or batch pipelines) without requiring FastAPI or a database.
 
 ---
 

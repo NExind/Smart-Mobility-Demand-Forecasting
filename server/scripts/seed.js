@@ -1,70 +1,81 @@
-const bcrypt = require('bcrypt');
-const { config, validateEnv } = require('../config/env');
+const { validateEnv } = require('../config/env');
 const { connectDB, disconnectDB } = require('../config/db');
 const { User, ROLES } = require('../models/User');
 
-/**
- * Creates initial demo/evaluation user accounts strictly from environment variables.
- * Never injects fake prediction records.
- */
-async function seedUsers() {
-  validateEnv();
-
-  const candidates = [
+function getDefaultSeedUsers() {
+  return [
     {
-      name: process.env.SEED_ADMIN_NAME || 'System Administrator',
-      email: process.env.SEED_ADMIN_EMAIL,
-      password: process.env.SEED_ADMIN_PASSWORD,
-      role: ROLES.ADMIN
+      name: (process.env.SEED_ADMIN_NAME || 'System Administrator').trim(),
+      email: (process.env.SEED_ADMIN_EMAIL || 'admin@local.test').trim().toLowerCase(),
+      role: ROLES.ADMIN,
+      isActive: true
     },
     {
-      name: process.env.SEED_OPERATOR_NAME || 'Fleet Operator',
-      email: process.env.SEED_OPERATOR_EMAIL,
-      password: process.env.SEED_OPERATOR_PASSWORD,
-      role: ROLES.OPERATOR
+      name: (process.env.SEED_OPERATOR_NAME || 'Fleet Operator').trim(),
+      email: (process.env.SEED_OPERATOR_EMAIL || 'operator@local.test').trim().toLowerCase(),
+      role: ROLES.OPERATOR,
+      isActive: true
     },
     {
-      name: process.env.SEED_RIDER_NAME || 'City Rider',
-      email: process.env.SEED_RIDER_EMAIL,
-      password: process.env.SEED_RIDER_PASSWORD,
-      role: ROLES.RIDER
+      name: (process.env.SEED_RIDER_NAME || 'City Rider').trim(),
+      email: (process.env.SEED_RIDER_EMAIL || 'rider@local.test').trim().toLowerCase(),
+      role: ROLES.RIDER,
+      isActive: true
     }
-  ].filter((entry) => entry.email && entry.password);
+  ];
+}
 
-  if (candidates.length === 0) {
-    console.log(
-      '[Seed] No SEED_*_EMAIL / SEED_*_PASSWORD variables set. Nothing to create.'
-    );
-    return;
+/**
+ * Idempotently seeds initial user records into MySQL without touching existing records.
+ */
+async function seedUsers({ silent = false, manageConnection = true } = {}) {
+  if (manageConnection) {
+    validateEnv();
+    await connectDB();
   }
 
-  await connectDB();
+  const created = [];
+  const skipped = [];
 
   try {
-    for (const account of candidates) {
-      const normalizedEmail = account.email.trim().toLowerCase();
-      const existing = await User.findOne({ email: normalizedEmail });
+    for (const entry of getDefaultSeedUsers()) {
+      const existing = await User.findOne({ email: entry.email });
       if (existing) {
-        console.log(`[Seed] Skipped existing ${account.role} account.`);
+        skipped.push(entry.email);
+        if (!silent) {
+          console.log(`[Seed] Skipped existing ${entry.role} account (${entry.email}).`);
+        }
         continue;
       }
 
-      const passwordHash = await bcrypt.hash(account.password, config.bcryptSaltRounds);
       await User.create({
-        name: account.name.trim(),
-        email: normalizedEmail,
-        passwordHash,
-        role: account.role,
-        isActive: true
+        name: entry.name,
+        email: entry.email,
+        role: entry.role,
+        isActive: entry.isActive
       });
-      console.log(`[Seed] Created ${account.role} account.`);
+      created.push(entry.email);
+      if (!silent) {
+        console.log(`[Seed] Created ${entry.role} account (${entry.email}).`);
+      }
     }
+
+    return { created, skipped };
   } finally {
-    await disconnectDB();
+    if (manageConnection) {
+      await disconnectDB();
+    }
   }
 }
 
-seedUsers().catch((err) => {
-  console.error(`[Seed] Failed: ${err.message}`);
-  process.exit(1);
-});
+if (require.main === module) {
+  seedUsers().catch((err) => {
+    console.error(`[Seed] Failed: ${err.message}`);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  getDefaultSeedUsers,
+  seedUsers
+};

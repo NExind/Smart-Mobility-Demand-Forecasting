@@ -15,12 +15,73 @@
     <div class="page-header">
       <div>
         <h1 class="page-title">Admin User Management</h1>
-        <p class="page-subtitle">Manage roles and account activation status across all registered users.</p>
+        <p class="page-subtitle">Create users, edit details and roles, and activate or deactivate accounts without removing historical forecasts.</p>
       </div>
       <a href="/history" class="btn btn-secondary">System-Wide Predictions</a>
     </div>
 
     <div id="admin-alert" class="alert hidden" role="alert"></div>
+
+    <section class="card" aria-labelledby="create-user-heading">
+      <h2 id="create-user-heading" class="card-title">Create User</h2>
+      <form id="create-user-form" class="filter-bar" novalidate>
+        <div class="form-group">
+          <label for="create-name">Full Name</label>
+          <input id="create-name" name="name" type="text" required minlength="2" maxlength="100" placeholder="Jane Doe">
+        </div>
+        <div class="form-group">
+          <label for="create-email">Email Address</label>
+          <input id="create-email" name="email" type="email" required maxlength="254" placeholder="jane@example.com">
+        </div>
+        <div class="form-group">
+          <label for="create-role">Role</label>
+          <select id="create-role" name="role">
+            <option value="Rider" selected>Rider</option>
+            <option value="Operator">Operator</option>
+            <option value="Admin">Admin</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="create-status">Initial Status</label>
+          <select id="create-status" name="isActive">
+            <option value="true" selected>Active</option>
+            <option value="false">Deactivated</option>
+          </select>
+        </div>
+        <div class="btn-row">
+          <button id="create-user-btn" type="submit" class="btn btn-primary">+ Create User</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="edit-user-card" class="card hidden" aria-labelledby="edit-user-heading">
+      <div class="page-header">
+        <h2 id="edit-user-heading" class="card-title">Edit User Details</h2>
+        <button id="edit-cancel-btn" type="button" class="btn btn-secondary btn-sm">Cancel</button>
+      </div>
+      <form id="edit-user-form" class="filter-bar" novalidate>
+        <input id="edit-id" name="id" type="hidden">
+        <div class="form-group">
+          <label for="edit-name">Full Name</label>
+          <input id="edit-name" name="name" type="text" required minlength="2" maxlength="100">
+        </div>
+        <div class="form-group">
+          <label for="edit-email">Email Address</label>
+          <input id="edit-email" name="email" type="email" required maxlength="254">
+        </div>
+        <div class="form-group">
+          <label for="edit-role">Role</label>
+          <select id="edit-role" name="role">
+            <option value="Rider">Rider</option>
+            <option value="Operator">Operator</option>
+            <option value="Admin">Admin</option>
+          </select>
+        </div>
+        <div class="btn-row">
+          <button id="edit-save-btn" type="submit" class="btn btn-primary">Save Changes</button>
+        </div>
+      </form>
+    </section>
 
     <section class="card" aria-label="Filter Users">
       <form id="user-filter-form" class="filter-bar">

@@ -3,8 +3,7 @@ const { checkMLHealth } = require('../services/mlService');
 const { asyncHandler } = require('../utils/errors');
 
 const getHealth = asyncHandler(async (_req, res) => {
-  const db = getDatabaseHealth();
-  const ml = await checkMLHealth();
+  const [db, ml] = await Promise.all([getDatabaseHealth(), checkMLHealth()]);
   const healthy =
     db.connected && ml.reachable && ml.model_loaded !== false && ml.status !== 'degraded';
 

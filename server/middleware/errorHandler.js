@@ -16,25 +16,18 @@ function errorHandler(err, _req, res, _next) {
     code = err.code;
     message = err.message;
     details = err.details;
-  } else if (err && err.name === 'ValidationError') {
-    statusCode = 400;
-    code = 'VALIDATION_ERROR';
-    message = 'Database validation failed';
-    details = Object.values(err.errors || {}).map((e) => ({
-      field: e.path,
-      message: e.message
-    }));
-  } else if (err && err.code === 11000) {
+  } else if (err && err.code === 'ER_DUP_ENTRY') {
     statusCode = 409;
     code = 'DUPLICATE_KEY';
-    const fields = Object.keys(err.keyPattern || {});
-    message = fields.length > 0
-      ? `An account with this ${fields[0]} already exists`
-      : 'Duplicate resource conflict';
-  } else if (err && err.name === 'CastError') {
+    message = 'A record with this unique value already exists';
+  } else if (err && err.code === 'ER_CHECK_CONSTRAINT_VIOLATED') {
     statusCode = 400;
-    code = 'INVALID_ID';
-    message = `Invalid ${err.path || 'identifier'} format`;
+    code = 'VALIDATION_ERROR';
+    message = 'Database constraint check failed';
+  } else if (err && (err.code === 'ER_NO_REFERENCED_ROW_2' || err.code === 'ER_ROW_IS_REFERENCED_2')) {
+    statusCode = 409;
+    code = 'FOREIGN_KEY_CONFLICT';
+    message = 'Referenced record constraint prevented this database operation';
   } else if (err && err.type === 'entity.parse.failed') {
     statusCode = 400;
     code = 'INVALID_JSON';

@@ -1,5 +1,5 @@
 const { config } = require('../config/env');
-const { ForbiddenError, BadRequestError } = require('../utils/errors');
+const { ForbiddenError } = require('../utils/errors');
 
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -55,38 +55,6 @@ function sameOriginProtection(req, _res, next) {
   return next();
 }
 
-function containsUnsafeMongoKeys(value) {
-  if (!value || typeof value !== 'object') {
-    return false;
-  }
-
-  if (Array.isArray(value)) {
-    return value.some(containsUnsafeMongoKeys);
-  }
-
-  for (const key of Object.keys(value)) {
-    if (key.startsWith('$') || key.includes('.')) {
-      return true;
-    }
-    if (containsUnsafeMongoKeys(value[key])) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-/**
- * Rejects request bodies or query strings containing MongoDB operator keys.
- */
-function rejectMongoOperators(req, _res, next) {
-  if (containsUnsafeMongoKeys(req.body) || containsUnsafeMongoKeys(req.query)) {
-    return next(new BadRequestError('Invalid operator keys in request payload'));
-  }
-  return next();
-}
-
 module.exports = {
-  sameOriginProtection,
-  rejectMongoOperators
+  sameOriginProtection
 };

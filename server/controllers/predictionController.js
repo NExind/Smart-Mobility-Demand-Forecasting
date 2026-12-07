@@ -3,8 +3,9 @@ const { asyncHandler } = require('../utils/errors');
 
 const create = asyncHandler(async (req, res) => {
   const record = await predictionService.createPrediction({
-    userId: req.user._id,
+    userId: req.validatedPredictionMeta.userId,
     input: req.validatedPredictionPayload,
+    coordinates: req.validatedPredictionCoords,
     title: req.validatedPredictionMeta.title,
     notes: req.validatedPredictionMeta.notes
   });
@@ -17,7 +18,6 @@ const create = asyncHandler(async (req, res) => {
 
 const list = asyncHandler(async (req, res) => {
   const result = await predictionService.listPredictions({
-    requester: req.user,
     query: req.validatedListQuery
   });
 
@@ -30,8 +30,7 @@ const list = asyncHandler(async (req, res) => {
 
 const getById = asyncHandler(async (req, res) => {
   const record = await predictionService.getPredictionById({
-    recordId: req.params.id,
-    requester: req.user
+    recordId: req.params.id
   });
 
   res.status(200).json({
@@ -43,7 +42,6 @@ const getById = asyncHandler(async (req, res) => {
 const updateMetadata = asyncHandler(async (req, res) => {
   const record = await predictionService.updatePredictionMetadata({
     recordId: req.params.id,
-    requester: req.user,
     updates: req.validatedHistoryPatch
   });
 
@@ -55,8 +53,7 @@ const updateMetadata = asyncHandler(async (req, res) => {
 
 const remove = asyncHandler(async (req, res) => {
   const result = await predictionService.deletePrediction({
-    recordId: req.params.id,
-    requester: req.user
+    recordId: req.params.id
   });
 
   res.status(200).json({
@@ -65,10 +62,8 @@ const remove = asyncHandler(async (req, res) => {
   });
 });
 
-const dashboardSummary = asyncHandler(async (req, res) => {
-  const summary = await predictionService.getDashboardSummary({
-    requester: req.user
-  });
+const dashboardSummary = asyncHandler(async (_req, res) => {
+  const summary = await predictionService.getDashboardSummary();
 
   res.status(200).json({
     success: true,

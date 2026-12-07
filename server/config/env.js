@@ -5,8 +5,6 @@ if (process.env.NODE_ENV !== 'test') {
   dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 }
 
-const REQUIRED_VARS = ['MONGODB_URI', 'JWT_SECRET', 'ML_SERVICE_URL'];
-
 function parsePositiveInt(value, fallback) {
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
@@ -25,14 +23,103 @@ function parseOriginList(rawValue) {
     .filter(Boolean);
 }
 
+function getDatabaseUrl() {
+  return String(process.env.DATABASE_URL || process.env.MYSQL_URL || '').trim();
+}
+
+function parseMysqlUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error('DATABASE_URL must be a valid mysql:// connection URL.');
+  }
+
+  if (parsed.protocol !== 'mysql:' && parsed.protocol !== 'mysql2:') {
+    throw new Error('DATABASE_URL must use the mysql:// protocol.');
+  }
+
+  const database = parsed.pathname.replace(/^\/+/, '');
+  const sslMode = String(parsed.searchParams.get('ssl-mode') || parsed.searchParams.get('ssl') || '')
+    .trim()
+    .toLowerCase();
+
+  return {
+    host: parsed.hostname || '',
+    port: parsed.port ? parsePositiveInt(parsed.port, 3306) : 3306,
+    user: decodeURIComponent(parsed.username || ''),
+    password: decodeURIComponent(parsed.password || ''),
+    database: decodeURIComponent(database || ''),
+    sslFromUrl: ['required', 'verify_ca', 'verify_identity', 'true', '1'].includes(sslMode)
+  };
+}
+
+function isLoopbackHost(host) {
+  return ['127.0.0.1', 'localhost', '::1'].includes(String(host || '').trim().toLowerCase());
+}
+
+function resolveDbConfig() {
+  const rawUrl = getDatabaseUrl();
+  if (rawUrl) {
+    const parsed = parseMysqlUrl(rawUrl);
+    const host = parsed.host || String(process.env.DB_HOST || '').trim();
+    const sslEnabled = parseBool(process.env.DB_SSL, parsed.sslFromUrl);
+    return {
+      host,
+      port: parsed.port || parsePositiveInt(process.env.DB_PORT, 3306),
+      user: parsed.user || String(process.env.DB_USER || '').trim(),
+      password:
+        parsed.password !== ''
+          ? parsed.password
+          : process.env.DB_PASSWORD !== undefined
+            ? String(process.env.DB_PASSWORD)
+            : '',
+      database: parsed.database || String(process.env.DB_NAME || '').trim(),
+      connectionLimit: parsePositiveInt(process.env.DB_POOL_LIMIT, 10),
+      allowPublicKeyRetrieval: parseBool(
+        process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL,
+        !sslEnabled && isLoopbackHost(host)
+      ),
+      ssl: sslEnabled
+        ? {
+            rejectUnauthorized: parseBool(process.env.DB_SSL_REJECT_UNAUTHORIZED, true)
+          }
+        : undefined
+    };
+  }
+
+  const host = String(process.env.DB_HOST || '').trim();
+  const sslEnabled = parseBool(process.env.DB_SSL, false);
+  return {
+    host,
+    port: parsePositiveInt(process.env.DB_PORT, 3306),
+    user: String(process.env.DB_USER || '').trim(),
+    password: process.env.DB_PASSWORD !== undefined ? String(process.env.DB_PASSWORD) : '',
+    database: String(process.env.DB_NAME || '').trim(),
+    connectionLimit: parsePositiveInt(process.env.DB_POOL_LIMIT, 10),
+    allowPublicKeyRetrieval: parseBool(
+      process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL,
+      !sslEnabled && isLoopbackHost(host)
+    ),
+    ssl: sslEnabled
+      ? {
+          rejectUnauthorized: parseBool(process.env.DB_SSL_REJECT_UNAUTHORIZED, true)
+        }
+      : undefined
+  };
+}
+
 /**
- * Validates required configuration without printing sensitive secret values.
+ * Validates required runtime configuration without printing sensitive secret values.
  */
 function validateEnv() {
-  const missing = REQUIRED_VARS.filter((name) => {
-    const val = process.env[name];
-    return !val || String(val).trim() === '';
-  });
+  const db = resolveDbConfig();
+  const missing = [];
+
+  if (!db.host) missing.push('DB_HOST (or DATABASE_URL)');
+  if (!db.user) missing.push('DB_USER (or DATABASE_URL)');
+  if (!db.database) missing.push('DB_NAME (or DATABASE_URL)');
+  if (!String(process.env.ML_SERVICE_URL || '').trim()) missing.push('ML_SERVICE_URL');
 
   if (missing.length > 0) {
     throw new Error(
@@ -42,11 +129,8 @@ function validateEnv() {
   }
 
   if (process.env.NODE_ENV === 'production') {
-    const jwtSecret = String(process.env.JWT_SECRET || '').trim();
-    if (jwtSecret.length < 32 || jwtSecret.startsWith('change-me')) {
-      throw new Error(
-        'JWT_SECRET must be at least 32 characters and changed from the example value in production.'
-      );
+    if (!db.password) {
+      throw new Error('DB_PASSWORD (or password in DATABASE_URL) is required in production.');
     }
 
     const mlToken = String(process.env.ML_SERVICE_TOKEN || '').trim();
@@ -60,6 +144,14 @@ function validateEnv() {
     if (origins.length === 0) {
       throw new Error(
         'CORS_ORIGIN must be explicitly configured with your production frontend origin(s).'
+      );
+    }
+
+    // Fail closed if someone deploys this unauthenticated Admin app publicly without acknowledging perimeter protection.
+    if (!parseBool(process.env.ALLOW_UNAUTHENTICATED_ADMIN, false)) {
+      throw new Error(
+        'Refusing to start unauthenticated Admin backend in production without perimeter access control. ' +
+        'Place the service behind VPN/Zero-Trust/IP allowlist and set ALLOW_UNAUTHENTICATED_ADMIN=true.'
       );
     }
   }
@@ -78,36 +170,17 @@ const config = {
   get port() {
     return parsePositiveInt(process.env.PORT, 3000);
   },
-  get mongodbUri() {
-    return process.env.MONGODB_URI || '';
+  get host() {
+    if (process.env.HOST && String(process.env.HOST).trim()) {
+      return String(process.env.HOST).trim();
+    }
+    return this.isProduction ? '0.0.0.0' : '127.0.0.1';
   },
-  get jwtSecret() {
-    return process.env.JWT_SECRET || '';
-  },
-  get jwtExpiresIn() {
-    return process.env.JWT_EXPIRES_IN || '7d';
-  },
-  get cookieName() {
-    return process.env.COOKIE_NAME || 'sm_auth_token';
-  },
-  get cookieSecure() {
-    return parseBool(process.env.COOKIE_SECURE, this.isProduction);
-  },
-  get cookieMaxAgeMs() {
-    return parsePositiveInt(process.env.COOKIE_MAX_AGE_MS, 7 * 24 * 60 * 60 * 1000);
-  },
-  get bcryptSaltRounds() {
-    const rounds = parsePositiveInt(process.env.BCRYPT_SALT_ROUNDS, 12);
-    return Math.min(Math.max(rounds, 4), 14);
+  get db() {
+    return resolveDbConfig();
   },
   get corsOrigins() {
     return parseOriginList(process.env.CORS_ORIGIN);
-  },
-  get loginRateLimitWindowMs() {
-    return parsePositiveInt(process.env.LOGIN_RATE_LIMIT_WINDOW_MS, 15 * 60 * 1000);
-  },
-  get loginRateLimitMax() {
-    return parsePositiveInt(process.env.LOGIN_RATE_LIMIT_MAX, 10);
   },
   get mlServiceUrl() {
     return String(process.env.ML_SERVICE_URL || '').replace(/\/+$/, '');
@@ -117,10 +190,14 @@ const config = {
   },
   get mlRequestTimeoutMs() {
     return parsePositiveInt(process.env.ML_REQUEST_TIMEOUT_MS, 10000);
+  },
+  get allowUnauthenticatedAdmin() {
+    return parseBool(process.env.ALLOW_UNAUTHENTICATED_ADMIN, !this.isProduction);
   }
 };
 
 module.exports = {
   config,
-  validateEnv
+  validateEnv,
+  resolveDbConfig
 };

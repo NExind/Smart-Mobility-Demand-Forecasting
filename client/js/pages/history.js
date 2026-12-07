@@ -2,14 +2,10 @@
   const { api, ui } = window.SM;
 
   document.addEventListener('DOMContentLoaded', async () => {
-    const user = await ui.requireAuth(['Operator', 'Admin'], '/history');
-    if (!user) return;
+    ui.renderAdminHeader('/history');
 
     const subtitle = document.getElementById('history-subtitle');
-    subtitle.textContent =
-      user.role === 'Admin'
-        ? 'Administrator view: system-wide prediction records sorted newest first.'
-        : 'Your saved demand prediction history sorted newest first.';
+    subtitle.textContent = 'System-wide prediction records sorted newest first.';
 
     const alertBox = document.getElementById('history-alert');
     const filterForm = document.getElementById('filter-form');
@@ -61,21 +57,29 @@
         const headCells = [
           ui.el('th', { text: 'Title' }),
           ui.el('th', { text: 'Forecast Target' }),
+          ui.el('th', { text: 'Location' }),
           ui.el('th', { text: 'Trips / hr' }),
           ui.el('th', { text: 'Profile' }),
           ui.el('th', { text: 'Recommendation' }),
-          ui.el('th', { text: 'Created' })
+          ui.el('th', { text: 'Created' }),
+          ui.el('th', { text: 'Attributed User' }),
+          ui.el('th', { text: 'Actions' })
         ];
-        if (user.role === 'Admin') {
-          headCells.push(ui.el('th', { text: 'Created By' }));
-        }
-        headCells.push(ui.el('th', { text: 'Actions' }));
         table.appendChild(ui.el('thead', {}, [ui.el('tr', {}, headCells)]));
 
         const tbody = ui.el('tbody');
         records.forEach((rec) => {
           const pred = rec.response?.prediction || {};
           const cap = rec.response?.capacity || {};
+          const hasCoords =
+            rec.input?.latitude !== null &&
+            rec.input?.latitude !== undefined &&
+            rec.input?.longitude !== null &&
+            rec.input?.longitude !== undefined;
+          const locText = hasCoords
+            ? `${Number(rec.input.latitude).toFixed(4)}, ${Number(rec.input.longitude).toFixed(4)}`
+            : 'City-wide';
+
           const deleteBtn = ui.el('button', {
             type: 'button',
             className: 'btn btn-danger btn-sm',
@@ -96,6 +100,7 @@
           const rowCells = [
             ui.el('td', { text: rec.title || '(Untitled)' }),
             ui.el('td', { text: `${rec.input.date} ${String(rec.input.hour).padStart(2, '0')}:00` }),
+            ui.el('td', { text: locText }),
             ui.el('td', { text: String(pred.predicted_hourly_bicycle_trips ?? '-') }),
             ui.el('td', { text: pred.demand_profile || '-' }),
             ui.el('td', {}, [
@@ -104,18 +109,10 @@
                 text: cap.recommendation || '-'
               })
             ]),
-            ui.el('td', { text: ui.formatDateTime(rec.createdAt) })
-          ];
-
-          if (user.role === 'Admin') {
-            rowCells.push(
-              ui.el('td', {
-                text: rec.createdBy ? `${rec.createdBy.name} (${rec.createdBy.email})` : rec.userId
-              })
-            );
-          }
-
-          rowCells.push(
+            ui.el('td', { text: ui.formatDateTime(rec.createdAt) }),
+            ui.el('td', {
+              text: rec.createdBy ? `${rec.createdBy.name} (${rec.createdBy.email})` : String(rec.userId)
+            }),
             ui.el('td', {}, [
               ui.el('div', { className: 'btn-row' }, [
                 ui.el('a', {
@@ -131,7 +128,7 @@
                 deleteBtn
               ])
             ])
-          );
+          ];
 
           tbody.appendChild(ui.el('tr', {}, rowCells));
         });

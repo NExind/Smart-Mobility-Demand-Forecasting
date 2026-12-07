@@ -10,7 +10,6 @@ const {
   buildValidPredictionInput,
   buildMockMLResponse,
   createUserInDB,
-  loginAs,
   ROLES
 } = require('./testHelpers');
 
@@ -22,7 +21,7 @@ describe('Service-to-Service ML Authentication & Production Env Guards', () => {
   });
 
   after(async () => {
-    await ctx.teardown();
+    if (ctx) await ctx.teardown();
   });
 
   beforeEach(async () => {
@@ -47,17 +46,10 @@ describe('Service-to-Service ML Authentication & Production Env Guards', () => {
       }
     });
 
-    const operator = await createUserInDB({ email: 'mlop1@example.com', role: ROLES.OPERATOR });
-    const { agent } = await loginAs(ctx.app, operator.email);
+    await createUserInDB({ email: 'mladmin1@example.com', role: ROLES.ADMIN });
 
-    const res = await agent.post('/api/predictions').send(buildValidPredictionInput());
+    const res = await request(ctx.app).post('/api/predictions').send(buildValidPredictionInput());
     assert.equal(res.status, 201);
-    assert.equal(ctx.mockML.getLastHeaders()['x-ml-service-token'], sharedSecret);
-
-    const rider = await createUserInDB({ email: 'mlrider@example.com', role: ROLES.RIDER });
-    const { agent: riderAgent } = await loginAs(ctx.app, rider.email);
-    const riderRes = await riderAgent.post('/api/rider/estimate').send(buildValidPredictionInput());
-    assert.equal(riderRes.status, 200);
     assert.equal(ctx.mockML.getLastHeaders()['x-ml-service-token'], sharedSecret);
   });
 
@@ -72,15 +64,14 @@ describe('Service-to-Service ML Authentication & Production Env Guards', () => {
       }
     });
 
-    const operator = await createUserInDB({ email: 'mlop2@example.com', role: ROLES.OPERATOR });
-    const { agent } = await loginAs(ctx.app, operator.email);
+    await createUserInDB({ email: 'mladmin2@example.com', role: ROLES.ADMIN });
 
-    const res = await agent.post('/api/predictions').send(buildValidPredictionInput());
+    const res = await request(ctx.app).post('/api/predictions').send(buildValidPredictionInput());
     assert.equal(res.status, 502);
     assert.equal(res.body.success, false);
     assert.equal(res.body.error.message, 'ML service authentication failed');
     assert.equal(JSON.stringify(res.body).includes(secret), false);
-    assert.equal(await PredictionHistory.countDocuments({}), 0);
+    assert.equal(await PredictionHistory.countAll(), 0);
   });
 
   it('fails closed in production if ML_SERVICE_TOKEN is missing before contacting ML service', async () => {
@@ -89,14 +80,13 @@ describe('Service-to-Service ML Authentication & Production Env Guards', () => {
     process.env.NODE_ENV = 'production';
 
     try {
-      const operator = await createUserInDB({ email: 'mlop3@example.com', role: ROLES.OPERATOR });
-      const { agent } = await loginAs(ctx.app, operator.email);
+      await createUserInDB({ email: 'mladmin3@example.com', role: ROLES.ADMIN });
 
-      const res = await agent.post('/api/predictions').send(buildValidPredictionInput());
+      const res = await request(ctx.app).post('/api/predictions').send(buildValidPredictionInput());
       assert.equal(res.status, 503);
       assert.equal(res.body.error.code, 'ML_SERVICE_UNAVAILABLE');
       assert.equal(ctx.mockML.getLastPayload(), null);
-      assert.equal(await PredictionHistory.countDocuments({}), 0);
+      assert.equal(await PredictionHistory.countAll(), 0);
     } finally {
       process.env.NODE_ENV = prevNodeEnv;
     }
@@ -142,37 +132,57 @@ describe('Service-to-Service ML Authentication & Production Env Guards', () => {
     assert.equal(healthDegraded.body.data.status, 'degraded');
   });
 
-  it('enforces strong JWT_SECRET, ML_SERVICE_TOKEN, and CORS_ORIGIN in production validateEnv()', () => {
-    const saved = {
-      NODE_ENV: process.env.NODE_ENV,
-      MONGODB_URI: process.env.MONGODB_URI,
-      JWT_SECRET: process.env.JWT_SECRET,
-      ML_SERVICE_URL: process.env.ML_SERVICE_URL,
-      ML_SERVICE_TOKEN: process.env.ML_SERVICE_TOKEN,
-      CORS_ORIGIN: process.env.CORS_ORIGIN
-    };
+  it('enforces DB credentials, strong ML_SERVICE_TOKEN, CORS_ORIGIN, and unauthenticated Admin guard in production validateEnv()', () => {
+    const keys = [
+      'NODE_ENV',
+      'DATABASE_URL',
+      'DB_HOST',
+      'DB_USER',
+      'DB_PASSWORD',
+      'DB_NAME',
+      'ML_SERVICE_URL',
+      'ML_SERVICE_TOKEN',
+      'CORS_ORIGIN',
+      'ALLOW_UNAUTHENTICATED_ADMIN'
+    ];
+    const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
 
     try {
       process.env.NODE_ENV = 'production';
-      process.env.MONGODB_URI = 'mongodb://127.0.0.1:27017/smart_mobility_test_mlauth';
+      delete process.env.DATABASE_URL;
+      process.env.DB_HOST = '127.0.0.1';
+      process.env.DB_USER = 'smart_user';
+      process.env.DB_PASSWORD = 'strong-db-password';
+      process.env.DB_NAME = 'smart_mobility';
       process.env.ML_SERVICE_URL = 'https://ml.example.com';
-      process.env.JWT_SECRET = 'a'.repeat(40);
+      process.env.ML_SERVICE_TOKEN = 'b'.repeat(40);
       process.env.CORS_ORIGIN = 'https://app.example.com';
+      process.env.ALLOW_UNAUTHENTICATED_ADMIN = 'true';
 
+      // Missing password in production fails
+      process.env.DB_PASSWORD = '';
+      assert.throws(() => validateEnv(), /DB_PASSWORD/);
+      process.env.DB_PASSWORD = 'strong-db-password';
+
+      // Missing/weak ML token fails
       delete process.env.ML_SERVICE_TOKEN;
       assert.throws(() => validateEnv(), /ML_SERVICE_TOKEN/);
 
       process.env.ML_SERVICE_TOKEN = 'change-me-to-a-long-random-ml-token-at-least-32-chars';
       assert.throws(() => validateEnv(), /ML_SERVICE_TOKEN/);
 
-      process.env.ML_SERVICE_TOKEN = 'short';
-      assert.throws(() => validateEnv(), /ML_SERVICE_TOKEN/);
-
       process.env.ML_SERVICE_TOKEN = 'b'.repeat(40);
+
+      // Missing CORS_ORIGIN fails
       delete process.env.CORS_ORIGIN;
       assert.throws(() => validateEnv(), /CORS_ORIGIN/);
-
       process.env.CORS_ORIGIN = 'https://app.example.com';
+
+      // Missing perimeter acknowledgement fails closed
+      delete process.env.ALLOW_UNAUTHENTICATED_ADMIN;
+      assert.throws(() => validateEnv(), /ALLOW_UNAUTHENTICATED_ADMIN/);
+
+      process.env.ALLOW_UNAUTHENTICATED_ADMIN = 'true';
       assert.doesNotThrow(() => validateEnv());
     } finally {
       Object.entries(saved).forEach(([k, v]) => {
@@ -213,10 +223,9 @@ describe('Service-to-Service ML Authentication & Production Env Guards', () => {
       }
     });
 
-    const operator = await createUserInDB({ email: 'mlslow@example.com', role: ROLES.OPERATOR });
-    const { agent } = await loginAs(ctx.app, operator.email);
+    await createUserInDB({ email: 'mlslow@example.com', role: ROLES.ADMIN });
 
-    const res = await agent.post('/api/predictions').send(buildValidPredictionInput());
+    const res = await request(ctx.app).post('/api/predictions').send(buildValidPredictionInput());
     assert.equal(res.status, 201);
     assert.equal(res.body.data.prediction.response.prediction.predicted_hourly_bicycle_trips, 53.48);
   });

@@ -18,11 +18,28 @@ const listUsers = asyncHandler(async (req, res) => {
   });
 });
 
+const createUser = asyncHandler(async (req, res) => {
+  const user = await adminService.createUser(req.validatedAdminUserCreate);
+
+  res.status(201).json({
+    success: true,
+    data: { user }
+  });
+});
+
+const updateUser = asyncHandler(async (req, res) => {
+  const user = await adminService.updateUser(req.params.id, req.validatedAdminUserUpdate);
+
+  res.status(200).json({
+    success: true,
+    data: { user }
+  });
+});
+
 const updateUserRole = asyncHandler(async (req, res) => {
   const user = await adminService.updateUserRole(
     req.params.id,
-    req.validatedRoleUpdate.role,
-    req.userId
+    req.validatedRoleUpdate.role
   );
 
   res.status(200).json({
@@ -34,8 +51,7 @@ const updateUserRole = asyncHandler(async (req, res) => {
 const updateUserStatus = asyncHandler(async (req, res) => {
   const user = await adminService.updateUserStatus(
     req.params.id,
-    req.validatedStatusUpdate.isActive,
-    req.userId
+    req.validatedStatusUpdate.isActive
   );
 
   res.status(200).json({
@@ -46,6 +62,8 @@ const updateUserStatus = asyncHandler(async (req, res) => {
 
 module.exports = {
   listUsers,
+  createUser,
+  updateUser,
   updateUserRole,
   updateUserStatus
 };

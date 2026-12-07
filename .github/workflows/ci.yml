@@ -25,18 +25,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
-      mongodb:
-        image: mongo:7
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci_test_root_password
         ports:
-          - 27017:27017
+          - 3306:3306
         options: >-
-          --health-cmd "mongosh --quiet --eval 'if (!db.adminCommand({ ping: 1 }).ok) quit(1)'"
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -u root -pci_test_root_password --silent"
           --health-interval 10s
           --health-timeout 5s
-          --health-retries 5
-          --health-start-period 10s
+          --health-retries 8
+          --health-start-period 20s
     env:
-      MONGODB_TEST_URI_BASE: mongodb://127.0.0.1:27017
+      MYSQL_TEST_HOST: 127.0.0.1
+      MYSQL_TEST_PORT: 3306
+      MYSQL_TEST_USER: root
+      MYSQL_TEST_PASSWORD: ci_test_root_password
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

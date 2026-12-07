@@ -1,8 +1,7 @@
-const mongoose = require('mongoose');
-const { ALLOWED_ROLES, EMAIL_REGEX } = require('../models/User');
-const { BadRequestError, ForbiddenError } = require('../utils/errors');
+const { ALLOWED_ROLES, EMAIL_REGEX, ROLES } = require('../models/User');
+const { BadRequestError } = require('../utils/errors');
 
-const OBJECT_ID_REGEX = /^[a-f\d]{24}$/i;
+const INT_ID_REGEX = /^[1-9]\d{0,18}$/;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 function isValidCalendarDate(dateStr) {
@@ -20,31 +19,34 @@ function isFiniteNumber(val) {
   return typeof val === 'number' && Number.isFinite(val);
 }
 
-function validateObjectId(paramName = 'id') {
-  return function checkObjectId(req, _res, next) {
-    const id = req.params[paramName];
-    if (!id || !OBJECT_ID_REGEX.test(id) || !mongoose.isValidObjectId(id)) {
+function parsePositiveIntId(raw) {
+  if (typeof raw === 'number' && Number.isInteger(raw) && raw > 0) {
+    return raw;
+  }
+  const str = typeof raw === 'string' ? raw.trim() : '';
+  if (!INT_ID_REGEX.test(str)) return null;
+  const num = Number.parseInt(str, 10);
+  return Number.isSafeInteger(num) && num > 0 ? num : null;
+}
+
+function validateIntId(paramName = 'id') {
+  return function checkIntId(req, _res, next) {
+    const parsed = parsePositiveIntId(req.params[paramName]);
+    if (parsed === null) {
       return next(new BadRequestError(`Invalid ${paramName} parameter`));
     }
     return next();
   };
 }
 
-function validateRegisterInput(req, _res, next) {
+function validateAdminUserCreate(req, _res, next) {
   const body = req.body || {};
-
-  if (body.role !== undefined && body.role !== 'Rider') {
-    return next(
-      new ForbiddenError(
-        'Public registration cannot assign privileged roles. Only Rider accounts can be self-registered.'
-      )
-    );
-  }
-
   const errors = [];
+
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-  const password = typeof body.password === 'string' ? body.password : '';
+  const role = body.role === undefined || body.role === '' ? ROLES.RIDER : body.role;
+  const isActive = body.isActive === undefined ? true : body.isActive;
 
   if (name.length < 2 || name.length > 100) {
     errors.push({ field: 'name', message: 'Name must be between 2 and 100 characters' });
@@ -54,51 +56,36 @@ function validateRegisterInput(req, _res, next) {
     errors.push({ field: 'email', message: 'A valid email address is required' });
   }
 
-  if (password.length < 8 || password.length > 128) {
-    errors.push({ field: 'password', message: 'Password must be between 8 and 128 characters' });
+  if (!ALLOWED_ROLES.includes(role)) {
+    errors.push({ field: 'role', message: `role must be one of: ${ALLOWED_ROLES.join(', ')}` });
+  }
+
+  if (typeof isActive !== 'boolean') {
+    errors.push({ field: 'isActive', message: 'isActive must be a boolean' });
   }
 
   if (errors.length > 0) {
-    return next(new BadRequestError('Invalid registration input', errors));
+    return next(new BadRequestError('Invalid user creation input', errors));
   }
 
-  req.validatedRegister = { name, email, password };
+  req.validatedAdminUserCreate = { name, email, role, isActive };
   return next();
 }
 
-function validateLoginInput(req, _res, next) {
+function validateAdminUserUpdate(req, _res, next) {
   const body = req.body || {};
-  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-  const password = typeof body.password === 'string' ? body.password : '';
-
-  const errors = [];
-  if (!email || !EMAIL_REGEX.test(email)) {
-    errors.push({ field: 'email', message: 'A valid email address is required' });
-  }
-  if (!password) {
-    errors.push({ field: 'password', message: 'Password is required' });
-  }
-
-  if (errors.length > 0) {
-    return next(new BadRequestError('Invalid login credentials format', errors));
-  }
-
-  req.validatedLogin = { email, password };
-  return next();
-}
-
-function validateUpdateProfileInput(req, _res, next) {
-  const body = req.body || {};
-  const disallowed = Object.keys(body).filter(
-    (key) => !['name', 'currentPassword', 'newPassword'].includes(key)
-  );
+  const keys = Object.keys(body);
+  const allowed = ['name', 'email', 'role'];
+  const disallowed = keys.filter((key) => !allowed.includes(key));
 
   if (disallowed.length > 0) {
     return next(
-      new BadRequestError(
-        `Fields not editable through profile endpoint: ${disallowed.join(', ')}`
-      )
+      new BadRequestError(`Fields not editable via user update endpoint: ${disallowed.join(', ')}`)
     );
+  }
+
+  if (keys.length === 0) {
+    return next(new BadRequestError('Provide at least one of name, email, or role to update'));
   }
 
   const updates = {};
@@ -113,27 +100,65 @@ function validateUpdateProfileInput(req, _res, next) {
     }
   }
 
-  if (body.newPassword !== undefined || body.currentPassword !== undefined) {
-    if (typeof body.currentPassword !== 'string' || !body.currentPassword) {
-      errors.push({ field: 'currentPassword', message: 'Current password is required to change password' });
+  if (body.email !== undefined) {
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    if (!email || email.length > 254 || !EMAIL_REGEX.test(email)) {
+      errors.push({ field: 'email', message: 'A valid email address is required' });
+    } else {
+      updates.email = email;
     }
-    if (typeof body.newPassword !== 'string' || body.newPassword.length < 8 || body.newPassword.length > 128) {
-      errors.push({ field: 'newPassword', message: 'New password must be between 8 and 128 characters' });
-    }
-    updates.currentPassword = body.currentPassword;
-    updates.newPassword = body.newPassword;
   }
 
-  if (Object.keys(updates).length === 0 && errors.length === 0) {
-    return next(new BadRequestError('No valid profile update fields provided'));
+  if (body.role !== undefined) {
+    if (!ALLOWED_ROLES.includes(body.role)) {
+      errors.push({ field: 'role', message: `role must be one of: ${ALLOWED_ROLES.join(', ')}` });
+    } else {
+      updates.role = body.role;
+    }
   }
 
   if (errors.length > 0) {
-    return next(new BadRequestError('Invalid profile update input', errors));
+    return next(new BadRequestError('Invalid user update input', errors));
   }
 
-  req.validatedProfileUpdate = updates;
+  req.validatedAdminUserUpdate = updates;
   return next();
+}
+
+function validateCoordinatePair(body, errors) {
+  const hasLat = body.latitude !== undefined && body.latitude !== null && String(body.latitude).trim() !== '';
+  const hasLng = body.longitude !== undefined && body.longitude !== null && String(body.longitude).trim() !== '';
+
+  if (!hasLat && !hasLng) {
+    return { latitude: null, longitude: null };
+  }
+
+  if (hasLat !== hasLng) {
+    errors.push({
+      field: hasLat ? 'longitude' : 'latitude',
+      message: 'Both latitude and longitude must be provided together'
+    });
+    return { latitude: null, longitude: null };
+  }
+
+  const lat = Number(body.latitude);
+  const lng = Number(body.longitude);
+
+  if (!isFiniteNumber(lat) || lat < -90 || lat > 90) {
+    errors.push({ field: 'latitude', message: 'latitude must be a valid number between -90 and 90' });
+  }
+  if (!isFiniteNumber(lng) || lng < -180 || lng > 180) {
+    errors.push({ field: 'longitude', message: 'longitude must be a valid number between -180 and 180' });
+  }
+
+  if (!isFiniteNumber(lat) || !isFiniteNumber(lng)) {
+    return { latitude: null, longitude: null };
+  }
+
+  return {
+    latitude: Number(lat.toFixed(6)),
+    longitude: Number(lng.toFixed(6))
+  };
 }
 
 function validateMLFeaturesPayload(rawBody) {
@@ -227,6 +252,8 @@ function validateMLFeaturesPayload(rawBody) {
     errors.push({ field: 'is_holiday', message: 'is_holiday must be a boolean' });
   }
 
+  const coordinates = validateCoordinatePair(body, errors);
+
   if (errors.length > 0) {
     return { errors };
   }
@@ -246,16 +273,18 @@ function validateMLFeaturesPayload(rawBody) {
       sunshine: nums.sunshine,
       season,
       is_holiday: body.is_holiday
-    }
+    },
+    coordinates
   };
 }
 
 function validatePredictionInput(req, _res, next) {
   const body = req.body || {};
-  const { errors, payload } = validateMLFeaturesPayload(body);
+  const { errors, payload, coordinates } = validateMLFeaturesPayload(body);
 
   let title = '';
   let notes = '';
+  let userId;
 
   if (body.title !== undefined && body.title !== null) {
     if (typeof body.title !== 'string') {
@@ -279,12 +308,22 @@ function validatePredictionInput(req, _res, next) {
     }
   }
 
+  if (body.userId !== undefined && body.userId !== null && String(body.userId).trim() !== '') {
+    const parsedUserId = parsePositiveIntId(typeof body.userId === 'number' ? body.userId : String(body.userId));
+    if (parsedUserId === null) {
+      errors.push({ field: 'userId', message: 'userId must be a positive integer' });
+    } else {
+      userId = parsedUserId;
+    }
+  }
+
   if (errors.length > 0) {
     return next(new BadRequestError('Invalid prediction request input', errors));
   }
 
   req.validatedPredictionPayload = payload;
-  req.validatedPredictionMeta = { title, notes };
+  req.validatedPredictionCoords = coordinates;
+  req.validatedPredictionMeta = { title, notes, userId };
   return next();
 }
 
@@ -391,11 +430,11 @@ function validatePredictionListQuery(req, _res, next) {
 
   let userId;
   if (typeof q.userId === 'string' && q.userId.trim() !== '') {
-    const trimmedId = q.userId.trim();
-    if (!OBJECT_ID_REGEX.test(trimmedId) || !mongoose.isValidObjectId(trimmedId)) {
+    const parsedUserId = parsePositiveIntId(q.userId.trim());
+    if (parsedUserId === null) {
       return next(new BadRequestError('Invalid userId filter'));
     }
-    userId = trimmedId;
+    userId = parsedUserId;
   }
 
   req.validatedListQuery = {
@@ -433,22 +472,12 @@ function validateAdminStatusUpdate(req, _res, next) {
   return next();
 }
 
-function validateRiderEstimateInput(req, _res, next) {
-  const { errors, payload } = validateMLFeaturesPayload(req.body || {});
-  if (errors.length > 0) {
-    return next(new BadRequestError('Invalid forecast estimate input', errors));
-  }
-  req.validatedPredictionPayload = payload;
-  return next();
-}
-
 module.exports = {
-  validateObjectId,
-  validateRegisterInput,
-  validateLoginInput,
-  validateUpdateProfileInput,
+  validateIntId,
+  parsePositiveIntId,
+  validateAdminUserCreate,
+  validateAdminUserUpdate,
   validatePredictionInput,
-  validateRiderEstimateInput,
   validateHistoryPatchInput,
   validatePredictionListQuery,
   validateAdminRoleUpdate,

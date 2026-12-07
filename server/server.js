@@ -7,9 +7,9 @@ async function startServer() {
   await connectDB();
 
   const app = createApp();
-  const server = app.listen(config.port, () => {
+  const server = app.listen(config.port, config.host, () => {
     console.log(
-      `[Server] Smart Mobility Web Backend listening on http://127.0.0.1:${config.port} (${config.nodeEnv})`
+      `[Server] Smart Mobility Admin Backend listening on http://${config.host}:${config.port} (${config.nodeEnv})`
     );
   });
 

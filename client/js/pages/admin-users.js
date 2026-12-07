@@ -2,10 +2,15 @@
   const { api, ui } = window.SM;
 
   document.addEventListener('DOMContentLoaded', async () => {
-    const currentUser = await ui.requireAuth(['Admin'], '/admin/users');
-    if (!currentUser) return;
+    ui.renderAdminHeader('/admin/users');
 
     const alertBox = document.getElementById('admin-alert');
+    const createForm = document.getElementById('create-user-form');
+    const createBtn = document.getElementById('create-user-btn');
+    const editCard = document.getElementById('edit-user-card');
+    const editForm = document.getElementById('edit-user-form');
+    const editCancelBtn = document.getElementById('edit-cancel-btn');
+    const editSaveBtn = document.getElementById('edit-save-btn');
     const filterForm = document.getElementById('user-filter-form');
     const resetBtn = document.getElementById('u-reset');
     const tableWrap = document.getElementById('users-table-wrap');
@@ -15,6 +20,20 @@
     const nextBtn = document.getElementById('u-next');
 
     let currentPage = 1;
+
+    function openEditPanel(u) {
+      document.getElementById('edit-id').value = String(u.id);
+      document.getElementById('edit-name').value = u.name;
+      document.getElementById('edit-email').value = u.email;
+      document.getElementById('edit-role').value = u.role;
+      editCard.classList.remove('hidden');
+      document.getElementById('edit-name').focus();
+    }
+
+    function closeEditPanel() {
+      editForm.reset();
+      editCard.classList.add('hidden');
+    }
 
     async function loadUsers(page = 1, { preserveAlert = false } = {}) {
       currentPage = page;
@@ -62,10 +81,9 @@
 
         const tbody = ui.el('tbody');
         users.forEach((u) => {
-          const isSelf = u.id === currentUser.id;
           const roleSelect = ui.el(
             'select',
-            { 'aria-label': `Change role for ${u.email}`, ...(isSelf ? { disabled: 'disabled' } : {}) },
+            { 'aria-label': `Change role for ${u.email}` },
             ['Rider', 'Operator', 'Admin'].map((r) => {
               const opt = ui.el('option', { value: r, text: r });
               if (u.role === r) opt.selected = true;
@@ -76,7 +94,11 @@
           roleSelect.addEventListener('change', async () => {
             try {
               await api.updateUserRole(u.id, roleSelect.value);
-              ui.showAlert(alertBox, `Updated role for ${u.email} to ${roleSelect.value}.`, 'success');
+              ui.showAlert(
+                alertBox,
+                `Updated role for ${u.email} to ${roleSelect.value}.`,
+                'success'
+              );
               await loadUsers(currentPage, { preserveAlert: true });
             } catch (err) {
               ui.showAlert(alertBox, err.message, 'error');
@@ -84,11 +106,17 @@
             }
           });
 
+          const editBtn = ui.el('button', {
+            type: 'button',
+            className: 'btn btn-secondary btn-sm',
+            text: 'Edit'
+          });
+          editBtn.addEventListener('click', () => openEditPanel(u));
+
           const toggleBtn = ui.el('button', {
             type: 'button',
             className: u.isActive ? 'btn btn-danger btn-sm' : 'btn btn-primary btn-sm',
-            text: u.isActive ? 'Deactivate' : 'Activate',
-            ...(isSelf ? { disabled: 'disabled' } : {})
+            text: u.isActive ? 'Deactivate' : 'Reactivate'
           });
 
           toggleBtn.addEventListener('click', async () => {
@@ -96,7 +124,7 @@
               await api.updateUserStatus(u.id, !u.isActive);
               ui.showAlert(
                 alertBox,
-                `${!u.isActive ? 'Activated' : 'Deactivated'} account ${u.email}.`,
+                `${!u.isActive ? 'Reactivated' : 'Deactivated'} account ${u.email}.`,
                 'success'
               );
               await loadUsers(currentPage, { preserveAlert: true });
@@ -107,7 +135,7 @@
 
           tbody.appendChild(
             ui.el('tr', {}, [
-              ui.el('td', { text: isSelf ? `${u.name} (You)` : u.name }),
+              ui.el('td', { text: u.name }),
               ui.el('td', { text: u.email }),
               ui.el('td', {}, [roleSelect]),
               ui.el('td', {}, [
@@ -117,7 +145,7 @@
                 })
               ]),
               ui.el('td', { text: ui.formatDateTime(u.createdAt) }),
-              ui.el('td', {}, [toggleBtn])
+              ui.el('td', {}, [ui.el('div', { className: 'btn-row' }, [editBtn, toggleBtn])])
             ])
           );
         });
@@ -133,6 +161,60 @@
         ui.showAlert(alertBox, err.message, 'error');
       }
     }
+
+    createForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      ui.hideAlert(alertBox);
+
+      const name = createForm.name.value.trim();
+      const email = createForm.email.value.trim();
+      const role = createForm.role.value;
+      const isActive = createForm.isActive.value === 'true';
+
+      createBtn.disabled = true;
+      createBtn.textContent = 'Creating...';
+
+      try {
+        const res = await api.createUser({ name, email, role, isActive });
+        createForm.reset();
+        ui.showAlert(alertBox, `Created user ${res.data.user.email}.`, 'success');
+        await loadUsers(1, { preserveAlert: true });
+      } catch (err) {
+        ui.showAlert(alertBox, err.message, 'error', err.details);
+      } finally {
+        createBtn.disabled = false;
+        createBtn.textContent = '+ Create User';
+      }
+    });
+
+    editCancelBtn.addEventListener('click', closeEditPanel);
+
+    editForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      ui.hideAlert(alertBox);
+
+      const id = editForm.id.value;
+      const payload = {
+        name: editForm.name.value.trim(),
+        email: editForm.email.value.trim(),
+        role: editForm.role.value
+      };
+
+      editSaveBtn.disabled = true;
+      editSaveBtn.textContent = 'Saving...';
+
+      try {
+        const res = await api.updateUser(id, payload);
+        closeEditPanel();
+        ui.showAlert(alertBox, `Updated user ${res.data.user.email}.`, 'success');
+        await loadUsers(currentPage, { preserveAlert: true });
+      } catch (err) {
+        ui.showAlert(alertBox, err.message, 'error', err.details);
+      } finally {
+        editSaveBtn.disabled = false;
+        editSaveBtn.textContent = 'Save Changes';
+      }
+    });
 
     filterForm.addEventListener('submit', (event) => {
       event.preventDefault();

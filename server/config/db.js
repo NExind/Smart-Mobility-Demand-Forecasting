@@ -1,59 +1,143 @@
-const mongoose = require('mongoose');
+const mysql = require('mysql2/promise');
 const { config } = require('./env');
 
-/**
- * Redacts embedded credentials from a MongoDB URI before logging.
- */
-function sanitizeMongoUri(uri) {
-  if (!uri) return '(not configured)';
-  return String(uri).replace(/:\/\/([^:@/]+):([^@/]+)@/, '://***:***@');
+let activePool = null;
+let activeTarget = null;
+
+function sanitizeDbTarget(dbCfg) {
+  if (!dbCfg || !dbCfg.host) return '(not configured)';
+  const port = dbCfg.port || 3306;
+  const dbName = dbCfg.database || '(none)';
+  return `mysql://${dbCfg.host}:${port}/${dbName}`;
 }
 
-async function connectDB(uri = config.mongodbUri) {
-  if (!uri) {
-    throw new Error('MONGODB_URI is required to connect to MongoDB.');
+function buildPoolOptions(overrides = {}) {
+  const cfg = {
+    ...config.db,
+    ...overrides
+  };
+
+  if (!cfg.host || !cfg.user || !cfg.database) {
+    throw new Error('MySQL host, user, and database name are required.');
   }
 
-  if (mongoose.connection.readyState === 1) {
-    return mongoose.connection;
+  return {
+    host: cfg.host,
+    port: cfg.port || 3306,
+    user: cfg.user,
+    password: cfg.password ?? '',
+    database: cfg.database,
+    waitForConnections: true,
+    connectionLimit: cfg.connectionLimit || 10,
+    queueLimit: 0,
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 0,
+    dateStrings: ['DATE'],
+    timezone: 'Z',
+    ...(cfg.ssl ? { ssl: cfg.ssl } : { allowPublicKeyRetrieval: Boolean(cfg.allowPublicKeyRetrieval) })
+  };
+}
+
+async function connectDB(overrides = {}) {
+  if (activePool) {
+    return activePool;
   }
 
-  mongoose.set('strictQuery', true);
+  const options = buildPoolOptions(overrides);
+  const pool = mysql.createPool(options);
 
-  await mongoose.connect(uri, {
-    serverSelectionTimeoutMS: 5000
-  });
+  try {
+    await pool.query('SELECT 1');
+  } catch (err) {
+    await pool.end().catch(() => {});
+    throw err;
+  }
+
+  activePool = pool;
+  activeTarget = {
+    host: options.host,
+    port: options.port,
+    database: options.database
+  };
 
   if (!config.isTest) {
-    console.log(`[MongoDB] Connected (${sanitizeMongoUri(uri)})`);
+    console.log(`[MySQL] Connected (${sanitizeDbTarget(activeTarget)})`);
   }
 
-  return mongoose.connection;
+  return activePool;
+}
+
+function getPool() {
+  if (!activePool) {
+    throw new Error('MySQL connection pool is not initialized. Call connectDB() first.');
+  }
+  return activePool;
+}
+
+async function query(sql, params = []) {
+  const pool = getPool();
+  const [rows] = await pool.query(sql, params);
+  return rows;
+}
+
+async function withTransaction(work) {
+  const pool = getPool();
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const result = await work(connection);
+    await connection.commit();
+    return result;
+  } catch (err) {
+    await connection.rollback().catch(() => {});
+    throw err;
+  } finally {
+    connection.release();
+  }
 }
 
 async function disconnectDB() {
-  if (mongoose.connection.readyState !== 0) {
-    await mongoose.disconnect();
+  if (activePool) {
+    const closing = activePool;
+    activePool = null;
+    activeTarget = null;
+    await closing.end();
   }
 }
 
-function getDatabaseHealth() {
-  const states = {
-    0: 'disconnected',
-    1: 'connected',
-    2: 'connecting',
-    3: 'disconnecting'
-  };
-  const state = mongoose.connection.readyState;
-  return {
-    connected: state === 1,
-    state: states[state] || 'unknown'
-  };
+async function getDatabaseHealth() {
+  if (!activePool) {
+    return {
+      connected: false,
+      engine: 'mysql',
+      state: 'disconnected'
+    };
+  }
+
+  try {
+    await activePool.query('SELECT 1');
+    return {
+      connected: true,
+      engine: 'mysql',
+      database: activeTarget ? activeTarget.database : config.db.database,
+      state: 'connected'
+    };
+  } catch {
+    return {
+      connected: false,
+      engine: 'mysql',
+      state: 'error'
+    };
+  }
 }
 
 module.exports = {
+  buildPoolOptions,
   connectDB,
   disconnectDB,
+  getPool,
+  query,
+  withTransaction,
   getDatabaseHealth,
-  sanitizeMongoUri
+  sanitizeDbTarget
 };

@@ -1,18 +1,15 @@
 const { describe, it, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
-const { PredictionHistory } = require('../models/PredictionHistory');
-const { User } = require('../models/User');
+const request = require('supertest');
+const { User, ROLES } = require('../models/User');
 const {
   setupSuite,
   buildValidPredictionInput,
   buildMockMLResponse,
-  createUserInDB,
-  loginAs,
-  ROLES
+  createUserInDB
 } = require('./testHelpers');
 
-describe('Prediction History CRUD, Pagination, Filtering & Ownership', () => {
+describe('Prediction History CRUD, Pagination, Filtering & Dashboard Summary', () => {
   let ctx;
 
   before(async () => {
@@ -20,7 +17,7 @@ describe('Prediction History CRUD, Pagination, Filtering & Ownership', () => {
   });
 
   after(async () => {
-    await ctx.teardown();
+    if (ctx) await ctx.teardown();
   });
 
   beforeEach(async () => {
@@ -28,11 +25,11 @@ describe('Prediction History CRUD, Pagination, Filtering & Ownership', () => {
   });
 
   it('supports create, retrieve newest-first, pagination, and filtering by date, profile, recommendation, and title', async () => {
-    const operator = await createUserInDB({
-      email: 'histop@example.com',
-      role: ROLES.OPERATOR
+    const admin = await createUserInDB({
+      name: 'Main Admin',
+      email: 'histadmin@example.com',
+      role: ROLES.ADMIN
     });
-    const { agent } = await loginAs(ctx.app, operator.email);
 
     const scenarios = [
       {
@@ -72,23 +69,31 @@ describe('Prediction History CRUD, Pagination, Filtering & Ownership', () => {
         );
       });
 
-      const createRes = await agent
+      const createRes = await request(ctx.app)
         .post('/api/predictions')
-        .send(buildValidPredictionInput({ date: s.date, title: s.title }));
+        .send(buildValidPredictionInput({ date: s.date, title: s.title, userId: admin.id }));
       assert.equal(createRes.status, 201);
       await new Promise((r) => setTimeout(r, 15));
     }
 
+    // Dashboard summary aggregates
+    const sumRes = await request(ctx.app).get('/api/predictions/dashboard-summary');
+    assert.equal(sumRes.status, 200);
+    assert.equal(sumRes.body.data.summary.totalPredictions, 3);
+    assert.equal(sumRes.body.data.summary.peakPredictedDemand, 68.2);
+    assert.equal(sumRes.body.data.summary.increaseRecommendations, 1);
+    assert.equal(sumRes.body.data.usersSummary.totalUsers, 1);
+
     // Newest-first sorting check
-    const allRes = await agent.get('/api/predictions?page=1&limit=10');
+    const allRes = await request(ctx.app).get('/api/predictions?page=1&limit=10');
     assert.equal(allRes.status, 200);
     assert.equal(allRes.body.data.length, 3);
     assert.equal(allRes.body.data[0].title, 'Autumn Balanced Midday');
     assert.equal(allRes.body.data[2].title, 'Winter Night Baseline');
 
     // Pagination check
-    const page1 = await agent.get('/api/predictions?page=1&limit=2');
-    const page2 = await agent.get('/api/predictions?page=2&limit=2');
+    const page1 = await request(ctx.app).get('/api/predictions?page=1&limit=2');
+    const page2 = await request(ctx.app).get('/api/predictions?page=2&limit=2');
     assert.equal(page1.body.data.length, 2);
     assert.equal(page1.body.pagination.total, 3);
     assert.equal(page1.body.pagination.totalPages, 2);
@@ -97,56 +102,54 @@ describe('Prediction History CRUD, Pagination, Filtering & Ownership', () => {
     assert.equal(page2.body.pagination.hasPrevPage, true);
 
     // Filter by date
-    const byDate = await agent.get('/api/predictions?date=2023-05-15');
+    const byDate = await request(ctx.app).get('/api/predictions?date=2023-05-15');
     assert.equal(byDate.body.data.length, 1);
     assert.equal(byDate.body.data[0].title, 'Spring Peak (Morning)');
 
     // Filter by demandProfile
-    const byProfile = await agent.get(
+    const byProfile = await request(ctx.app).get(
       '/api/predictions?demandProfile=' + encodeURIComponent('Contextual demand profile 1')
     );
     assert.equal(byProfile.body.data.length, 1);
     assert.equal(byProfile.body.data[0].title, 'Winter Night Baseline');
 
     // Filter by recommendation
-    const byRec = await agent.get(
+    const byRec = await request(ctx.app).get(
       '/api/predictions?recommendation=' + encodeURIComponent('Increase bicycle availability')
     );
     assert.equal(byRec.body.data.length, 1);
     assert.equal(byRec.body.data[0].title, 'Spring Peak (Morning)');
 
-    // Title search with regex special parentheses
-    const bySearch = await agent.get('/api/predictions?search=' + encodeURIComponent('(Morning)'));
+    // Title search with LIKE special characters / parentheses
+    const bySearch = await request(ctx.app).get(
+      '/api/predictions?search=' + encodeURIComponent('(Morning)')
+    );
     assert.equal(bySearch.status, 200);
     assert.equal(bySearch.body.data.length, 1);
     assert.equal(bySearch.body.data[0].title, 'Spring Peak (Morning)');
   });
 
   it('updates title and notes via PATCH while blocking changes to input or response', async () => {
-    const operator = await createUserInDB({
-      email: 'patchop@example.com',
-      role: ROLES.OPERATOR
-    });
-    const { agent } = await loginAs(ctx.app, operator.email);
+    await createUserInDB({ email: 'patchadmin@example.com', role: ROLES.ADMIN });
 
-    const createRes = await agent
+    const createRes = await request(ctx.app)
       .post('/api/predictions')
       .send({ ...buildValidPredictionInput(), title: 'Original Title', notes: 'Original Notes' });
     const recordId = createRes.body.data.prediction.id;
 
     // Attempt mutating immutable ML fields
-    const mutateInput = await agent
+    const mutateInput = await request(ctx.app)
       .patch(`/api/predictions/${recordId}`)
       .send({ title: 'New', input: { date: '2024-01-01' } });
     assert.equal(mutateInput.status, 400);
 
-    const mutateResponse = await agent
+    const mutateResponse = await request(ctx.app)
       .patch(`/api/predictions/${recordId}`)
       .send({ response: { prediction: { predicted_hourly_bicycle_trips: 999 } } });
     assert.equal(mutateResponse.status, 400);
 
     // Valid title & notes update
-    const patchRes = await agent
+    const patchRes = await request(ctx.app)
       .patch(`/api/predictions/${recordId}`)
       .send({ title: 'Updated Shift Title', notes: 'Dispatched 4 extra bikes' });
     assert.equal(patchRes.status, 200);
@@ -155,54 +158,31 @@ describe('Prediction History CRUD, Pagination, Filtering & Ownership', () => {
     assert.equal(patchRes.body.data.prediction.response.prediction.predicted_hourly_bicycle_trips, 53.48);
   });
 
-  it('deletes a single history record without affecting user account or sibling records', async () => {
-    const operator = await createUserInDB({
-      email: 'delop@example.com',
-      role: ROLES.OPERATOR
-    });
-    const { agent } = await loginAs(ctx.app, operator.email);
+  it('deletes a single history record without affecting user account or sibling records, and validates IDs', async () => {
+    const admin = await createUserInDB({ email: 'deladmin@example.com', role: ROLES.ADMIN });
 
-    const r1 = await agent.post('/api/predictions').send({ ...buildValidPredictionInput(), title: 'Keep' });
-    const r2 = await agent.post('/api/predictions').send({ ...buildValidPredictionInput(), title: 'Delete Me' });
+    const r1 = await request(ctx.app)
+      .post('/api/predictions')
+      .send({ ...buildValidPredictionInput(), title: 'Keep' });
+    const r2 = await request(ctx.app)
+      .post('/api/predictions')
+      .send({ ...buildValidPredictionInput(), title: 'Delete Me' });
 
-    const delRes = await agent.delete(`/api/predictions/${r2.body.data.prediction.id}`);
+    const delRes = await request(ctx.app).delete(`/api/predictions/${r2.body.data.prediction.id}`);
     assert.equal(delRes.status, 200);
 
-    const remaining = await agent.get('/api/predictions');
+    const remaining = await request(ctx.app).get('/api/predictions');
     assert.equal(remaining.body.data.length, 1);
     assert.equal(remaining.body.data[0].id, r1.body.data.prediction.id);
 
-    const stillUser = await User.findById(operator._id);
+    const stillUser = await User.findById(admin.id);
     assert.ok(stillUser);
-  });
 
-  it('blocks accessing, updating, or deleting another user record and handles invalid/missing IDs', async () => {
-    const owner = await createUserInDB({ email: 'owner@example.com', role: ROLES.OPERATOR });
-    const other = await createUserInDB({ email: 'other@example.com', role: ROLES.OPERATOR });
-
-    const { agent: ownerAgent } = await loginAs(ctx.app, owner.email);
-    const { agent: otherAgent } = await loginAs(ctx.app, other.email);
-
-    const created = await ownerAgent.post('/api/predictions').send(buildValidPredictionInput());
-    const ownerId = created.body.data.prediction.id;
-
-    // Cross-user isolation
-    assert.equal((await otherAgent.get('/api/predictions')).body.data.length, 0);
-    assert.equal((await otherAgent.get(`/api/predictions/${ownerId}`)).status, 403);
-    assert.equal((await otherAgent.patch(`/api/predictions/${ownerId}`).send({ title: 'Hacked' })).status, 403);
-    assert.equal((await otherAgent.delete(`/api/predictions/${ownerId}`)).status, 403);
-
-    // Ensure record still exists untouched
-    assert.ok(await PredictionHistory.findById(ownerId));
-
-    // Invalid IDs (short string + 12-char non-hex edge case)
-    assert.equal((await ownerAgent.get('/api/predictions/not-valid-id')).status, 400);
-    assert.equal((await ownerAgent.get('/api/predictions/invalid12byt')).status, 400);
-    assert.equal((await ownerAgent.patch('/api/predictions/bad-id').send({ title: 'x' })).status, 400);
-    assert.equal((await ownerAgent.delete('/api/predictions/bad-id')).status, 400);
-
-    // Valid ObjectId that does not exist
-    const missingId = new mongoose.Types.ObjectId().toString();
-    assert.equal((await ownerAgent.get(`/api/predictions/${missingId}`)).status, 404);
+    // Invalid and missing integer IDs
+    assert.equal((await request(ctx.app).get('/api/predictions/not-valid-id')).status, 400);
+    assert.equal((await request(ctx.app).get('/api/predictions/0')).status, 400);
+    assert.equal((await request(ctx.app).patch('/api/predictions/bad-id').send({ title: 'x' })).status, 400);
+    assert.equal((await request(ctx.app).delete('/api/predictions/bad-id')).status, 400);
+    assert.equal((await request(ctx.app).get('/api/predictions/99999999')).status, 404);
   });
 });

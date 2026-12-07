@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Dashboard — Smart Mobility Demand Forecasting</title>
+  <title>Admin Dashboard — Smart Mobility Demand Forecasting</title>
   <link rel="stylesheet" href="/css/styles.css">
   <script defer src="/js/api.js"></script>
   <script defer src="/js/layout.js"></script>
@@ -14,10 +14,14 @@
   <main id="page-content" class="container">
     <div class="page-header">
       <div>
-        <h1 class="page-title">Operations Dashboard</h1>
-        <p id="welcome-subtitle" class="page-subtitle">Loading workspace...</p>
+        <h1 class="page-title">Admin Operations Dashboard</h1>
+        <p id="welcome-subtitle" class="page-subtitle">Manage system-wide demand forecasts, prediction history, and user accounts.</p>
       </div>
-      <div id="quick-actions" class="btn-row"></div>
+      <div id="quick-actions" class="btn-row">
+        <a href="/predict" class="btn btn-primary">+ Make Prediction</a>
+        <a href="/history" class="btn btn-secondary">Prediction History</a>
+        <a href="/admin/users" class="btn btn-secondary">Manage Users</a>
+      </div>
     </div>
 
     <div id="dashboard-alert" class="alert hidden" role="alert"></div>
@@ -29,18 +33,12 @@
       </div>
     </section>
 
-    <section id="rider-redirect-card" class="card hidden">
-      <h2 class="card-title">Simplified Rider Experience</h2>
-      <p>Your account is registered as a Rider. Visit the Simplified Rider Dashboard to inspect recent network demand levels and estimate hourly demand for your trip.</p>
-      <a href="/rider" class="btn btn-primary">Open Rider Insights</a>
-    </section>
-
-    <section id="operator-kpis" class="hidden" aria-label="Prediction Summary Metrics">
+    <section id="operator-kpis" aria-label="Prediction Summary Metrics">
       <div class="grid-kpis">
         <article class="kpi-card">
           <div class="kpi-label">Saved Predictions</div>
           <div id="kpi-total" class="kpi-value">0</div>
-          <div id="kpi-scope" class="kpi-meta">-</div>
+          <div id="kpi-scope" class="kpi-meta">System-wide records</div>
         </article>
         <article class="kpi-card">
           <div class="kpi-label">Average Forecast Demand</div>
@@ -56,6 +54,11 @@
           <div class="kpi-label">Increase Capacity Alerts</div>
           <div id="kpi-increase" class="kpi-value">0</div>
           <div class="kpi-meta">&ge; +15% vs baseline</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-label">Managed Users</div>
+          <div id="kpi-users" class="kpi-value">0</div>
+          <div id="kpi-users-meta" class="kpi-meta">Loading user status...</div>
         </article>
       </div>
 

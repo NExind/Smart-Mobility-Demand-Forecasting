@@ -2,8 +2,7 @@
   const { api, ui } = window.SM;
 
   document.addEventListener('DOMContentLoaded', async () => {
-    const user = await ui.requireAuth(['Operator', 'Admin'], '/predict');
-    if (!user) return;
+    ui.renderAdminHeader('/predict');
 
     const params = new URLSearchParams(window.location.search);
     const id = params.get('id');
@@ -66,6 +65,18 @@
         })
       );
       document.getElementById('res-profile-desc').textContent = ml.prediction.profile_description || '';
+
+      const locEl = document.getElementById('res-location-value');
+      if (locEl) {
+        const hasCoords =
+          record.input.latitude !== null &&
+          record.input.latitude !== undefined &&
+          record.input.longitude !== null &&
+          record.input.longitude !== undefined;
+        locEl.textContent = hasCoords
+          ? `Latitude ${Number(record.input.latitude).toFixed(6)}, Longitude ${Number(record.input.longitude).toFixed(6)} — stored for location context only (city-wide ML model uses weather and calendar inputs).`
+          : 'No custom coordinates provided (city-wide Bergen prediction).';
+      }
 
       document.getElementById('res-station-method').textContent = ml.station_allocation.method || '';
       const tableWrap = document.getElementById('stations-table-wrap');

@@ -6,7 +6,7 @@
     const queryId = params.get('id');
     if (queryId) return queryId;
 
-    const match = window.location.pathname.match(/^\/predictions\/([a-fA-F0-9]{24})$/);
+    const match = window.location.pathname.match(/^\/predictions\/([1-9]\d*)$/);
     return match ? match[1] : null;
   }
 
@@ -23,8 +23,7 @@
   }
 
   document.addEventListener('DOMContentLoaded', async () => {
-    const user = await ui.requireAuth(['Operator', 'Admin'], '/history');
-    if (!user) return;
+    ui.renderAdminHeader('/history');
 
     const recordId = resolveRecordId();
     const alertBox = document.getElementById('details-alert');
@@ -75,7 +74,19 @@
         ['Sunshine (min)', inp.sunshine],
         ['Weather Code', inp.weather],
         ['Season Code', inp.season],
-        ['Holiday', inp.is_holiday ? 'Yes' : 'No']
+        ['Holiday', inp.is_holiday ? 'Yes' : 'No'],
+        [
+          'Selected Latitude',
+          inp.latitude !== null && inp.latitude !== undefined ? Number(inp.latitude).toFixed(6) : 'Not set'
+        ],
+        [
+          'Selected Longitude',
+          inp.longitude !== null && inp.longitude !== undefined ? Number(inp.longitude).toFixed(6) : 'Not set'
+        ],
+        [
+          'Location Used in ML Model',
+          inp.location_influences_model ? 'Yes' : 'No (City-wide Bergen model)'
+        ]
       ]);
 
       const stationsWrap = document.getElementById('details-stations-wrap');

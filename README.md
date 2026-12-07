@@ -1,31 +1,34 @@
 # Smart Mobility Demand Forecasting
 
-Full-stack web application combining a **Node.js / Express** application backend, **MongoDB (Mongoose)** persistence, **Vanilla HTML5 / CSS3 / JavaScript** frontend, and an internal **Python FastAPI + Scikit-Learn** machine learning inference microservice.
+Full-stack Admin web application combining a **Node.js / Express** backend, **MySQL** relational persistence with versioned migrations, **Vanilla HTML5 / CSS3 / JavaScript + Leaflet.js** frontend, and a stateless **Python FastAPI + Scikit-Learn** ML inference microservice.
 
 ## Web Application Quick Start
 
-1. Configure environment variables: copy `.env.example` to `.env` and set `MONGODB_URI`, `JWT_SECRET`, and `ML_SERVICE_URL=http://127.0.0.1:8000` (keep `MONGODB_ENABLED=false` for the Python service).
-2. Install dependencies:
+1. Configure environment variables: copy `.env.example` to `.env` and set your local MySQL connection (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` or `DATABASE_URL`) and `ML_SERVICE_URL=http://127.0.0.1:8000`.
+2. Install dependencies, initialize the MySQL schema, and seed default user records:
    ```bash
    npm install
    pip install -r requirements.txt
+   npm run migrate
+   npm run seed
    ```
 3. Start the Python ML microservice (Terminal 1):
    ```powershell
-   $env:MONGODB_ENABLED="false"
-   uvicorn main:app --host 127.0.0.1 --port 8000
+   npm run ml
    ```
-4. Start the Node.js application server (Terminal 2):
+4. Start the Node.js Admin backend & UI (Terminal 2):
    ```bash
    npm start
    ```
-5. Run automated backend & frontend route tests:
+5. Open `http://127.0.0.1:3000/` in your browser (loads directly into the Admin Dashboard with interactive map prediction, history management, and Admin user management).
+6. Run automated tests:
    ```bash
    npm test
+   python -m pytest tests -v
    ```
 
 - Detailed API documentation: [`docs/API.md`](docs/API.md)
-- Dual-service setup, MongoDB, and deployment guide: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
+- MySQL setup, migrations, seeding, and Render deployment guide: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
 - System & ML architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - Model details & inference notes: [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md) · [`docs/INFERENCE_GUIDE.md`](docs/INFERENCE_GUIDE.md)
 
@@ -33,9 +36,10 @@ Full-stack web application combining a **Node.js / Express** application backend
 
 ## Overview — Shared-Bicycle Demand Forecasting and Capacity Allocation
 
-Predict hourly shared-bicycle demand using weather, time, and seasonal context — and generate capacity recommendations to optimize bicycle fleet availability across urban stations. All user accounts and prediction records are persisted by Node.js to MongoDB while Python FastAPI serves ML inference.
+Predict hourly shared-bicycle demand using weather, time, and seasonal context — select location coordinates on an interactive OpenStreetMap map, generate capacity recommendations, manage user records, and track prediction history in MySQL.
 
-> **Architecture Note:** Browser traffic is served exclusively by Node.js/Express (`client/` + `/api/*`), which authenticates users, enforces role-based access control, stores user-scoped history in MongoDB, and invokes Python FastAPI (`main.py`, `MONGODB_ENABLED=false`) internally for machine learning inference.
+> **Architecture & Security Note:** Browser traffic goes directly to the single-stakeholder Admin Workspace served by Node.js/Express (`client/` + `/api/*`), which manages MySQL (`users`, `prediction_history`, `prediction_station_allocations`) and calls stateless Python FastAPI (`main.py`) internally for ML inference. Public login/registration routes have been removed; production deployments must sit behind perimeter access control (`ALLOW_UNAUTHENTICATED_ADMIN=true` required in `NODE_ENV=production`).
+> **Coordinate Transparency Note:** Selected map latitude and longitude are validated and saved with each prediction record for location context, but `bike_demand_model.pkl` forecasts city-wide Bergen demand strictly from the 12 weather and calendar inputs.
 
 ---
 
@@ -54,11 +58,11 @@ Predict hourly shared-bicycle demand using weather, time, and seasonal context �
 11. [Capacity Estimation Methodology](#11-capacity-estimation-methodology)
 12. [Station Allocation Methodology](#12-station-allocation-methodology)
 13. [FastAPI Architecture](#13-fastapi-architecture)
-14. [MongoDB Integration](#14-mongodb-integration)
+14. [MySQL Integration & Node.js Persistence](#14-mysql-integration--nodejs-persistence)
 15. [API Endpoint Documentation](#15-api-endpoint-documentation)
 16. [Postman Testing Instructions](#16-postman-testing-instructions)
 17. [Local Setup Instructions](#17-local-setup-instructions)
-18. [Deployment (Render & ngrok)](#18-deployment-render--ngrok)
+18. [Deployment (Render)](#18-deployment-render)
 19. [Project Limitations](#19-project-limitations)
 20. [Running the Jupyter Notebook](#20-running-the-jupyter-notebook)
 21. [Documentation & Model Artifacts](#21-documentation--model-artifacts)
@@ -75,7 +79,7 @@ This project provides an end-to-end, reproducible machine learning and backend s
 - Forecasts **city-wide hourly bicycle departures** using a gradient-boosted regression pipeline.
 - Translates predicted demand into **recommended concurrent bicycle fleet capacity** using trip duration and safety buffers.
 - Distributes predicted departures across stations using empirical pickup shares.
-- Persists all prediction requests, baseline comparisons, and responses into MongoDB for auditing.
+- Persists all prediction requests, baseline comparisons, and responses into MySQL for auditing.
 
 ---
 
@@ -100,7 +104,8 @@ Given meteorological conditions (temperature, precipitation, wind speed, humidit
 | **Model Persistence** | Joblib | `^1.3` | Multi-model artifact bundling and serialization |
 | **Backend API** | FastAPI, Starlette | `^0.110` | High-performance asynchronous REST API |
 | **Data Validation** | Pydantic | `^2.0` | Strict request schema and range validation |
-| **Database** | MongoDB & PyMongo | `^4.6` | Prediction history and audit persistence |
+| **Database** | MySQL 8.x & `mysql2` | `^8.4` / `^3.26` | Normalized relational users, prediction history, and station allocations |
+| **Web Backend & Map** | Node.js / Express & Leaflet | `>=20` / `^4.21` / `^1.9` | Admin API, static frontend serving, and OpenStreetMap coordinate picker |
 | **Server** | Uvicorn | `^0.28` | ASGI production application server |
 | **Tunneling** | ngrok | `^3.0` | Public HTTPS exposure for external client testing |
 
@@ -269,38 +274,33 @@ Where $\omega_{s, \text{dow}, \text{hour}}$ is station $s$'s historical share of
 
 ## 13. FastAPI Architecture
 
-The backend (`main.py`) provides a clean, robust REST API:
-- **Lifespan Manager:** Loads the model artifact and initializes a reusable PyMongo connection pool during server startup; closes them gracefully upon shutdown.
+The internal ML microservice (`main.py`) provides a stateless REST inference API:
+- **Startup Loader:** Loads `artifacts/bike_demand_model.pkl` once at startup and configures optional `X-ML-Service-Token` validation (fail-closed in production).
 - **Pydantic Validation:** Validates types, non-negative values, humidity boundaries ($0$–$100\%$), and ensures $T_{\text{min}} \le T \le T_{\text{max}}$.
 - **Intelligent Warnings:** Automatically flags date queries falling outside training/dataset boundaries and alerts on historical holiday mismatches.
-- **Auditing:** Every prediction is saved to MongoDB before the HTTP response is returned.
 
 ---
 
-## 14. MongoDB Integration & Persistence Configuration
+## 14. MySQL Integration & Node.js Persistence
 
-Prediction persistence is managed via an environment toggle:
-- `MONGODB_ENABLED=false` (default on hosted platforms like Render): Standalone ML inference mode. MongoDB is not required or contacted during startup or prediction. History endpoints return HTTP 503.
-- `MONGODB_ENABLED=true`: Full local audit mode. Every prediction request and response is persisted to MongoDB.
-
-When enabled:
-- **Database:** `smart_mobility`
-- **Collection:** `prediction_history`
-- **Driver:** `pymongo` (with reusable client and ping connectivity verification)
-- **Document Structure:** Stores the complete input payload, model forecast, baseline metrics, capacity calculation, station distribution, and UTC timestamp ending in `Z` (`YYYY-MM-DDTHH:MM:SS.mmmZ`).
-- **Response Fields:** Includes `prediction_record_id` (string ObjectId when saved; `null` when persistence is disabled) and `created_at` timestamp.
+All database persistence is centralized in the Node.js backend using `mysql2/promise` connection pooling and versioned SQL migrations (`server/db/migrations/`):
+- **Database:** `smart_mobility` (InnoDB, `utf8mb4_unicode_ci`)
+- **Tables:** `schema_migrations`, `users` (with `is_active` soft-status flag), `prediction_history` (FK `user_id -> users.id`, optional `latitude`/`longitude` + `location_influences_model` transparency flag), and `prediction_station_allocations` (FK `prediction_id -> prediction_history.id` with `ON DELETE CASCADE`).
+- **Setup:** Run `npm run migrate` followed by `npm run seed` to create tables and idempotently seed default Admin/Operator/Rider user records.
 
 ---
 
 ## 15. API Endpoint Documentation
 
+See [`docs/API.md`](docs/API.md) for the complete Node.js Admin REST API (`GET /api/health`, `/api/predictions*`, `/api/admin/users*`).
+
+Internal Python FastAPI ML endpoints (`main.py`):
+
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/` | API status, project title, and route overview |
-| `GET` | `/health` | Health check verifying model load state and MongoDB connection |
-| `POST` | `/predict` | Full prediction pipeline, capacity sizing, and MongoDB storage |
-| `GET` | `/history` | Paginated prediction audit records (`limit`, `offset`) |
-| `GET` | `/history/{record_id}` | Retrieve a specific prediction record by MongoDB ObjectId |
+| `GET` | `/health` | Health check verifying model load state and token auth status |
+| `POST` | `/predict` | Stateless ML prediction pipeline, capacity sizing, and station share allocation |
 | `GET` | `/docs` | Interactive Swagger UI documentation |
 
 ---
@@ -375,66 +375,45 @@ git clone https://github.com/NExind/Smart-Mobility-Demand-Forecasting.git
 cd Smart-Mobility-Demand-Forecasting
 ```
 
-### 2. Set Up Virtual Environment
+### 2. Install Dependencies
 ```bash
+npm install
 python -m venv .venv
 # Windows PowerShell:
 .venv\Scripts\Activate.ps1
 # Linux / macOS:
 source .venv/bin/activate
-```
-
-### 3. Install Dependencies
-```bash
 pip install -r requirements.txt
 ```
 
-### 4. Configure Environment
-Copy `.env.example` to `.env`:
-```bash
-cp .env.example .env
-```
-- For **standalone inference** (no MongoDB required): set `MONGODB_ENABLED=false` (or leave unset).
-- For **local database testing**: set `MONGODB_ENABLED=true` and adjust `MONGODB_URI` if necessary.
+### 3. Configure Environment & MySQL
+1. Ensure MySQL 8.x is running locally (default `127.0.0.1:3306`).
+2. Copy `.env.example` to `.env` and configure `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and `ML_SERVICE_URL`.
+3. Run schema migrations and seed the default user records:
+   ```bash
+   npm run migrate
+   npm run seed
+   ```
 
-### 5. Start MongoDB (Optional)
-If running with `MONGODB_ENABLED=true`, ensure MongoDB is running locally on port `27017` (e.g., via MongoDB Community Server or Compass). If `MONGODB_ENABLED=false`, MongoDB is not needed.
-
-### 6. Run the FastAPI Application
+### 4. Run Both Services
 ```bash
-python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
+# Terminal 1 — FastAPI ML inference service
+npm run ml
+
+# Terminal 2 — Node.js Admin backend & UI
+npm start
 ```
-Open [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) in your browser.
+Open [http://127.0.0.1:3000/](http://127.0.0.1:3000/) for the Admin Dashboard (or [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) for FastAPI Swagger UI).
 
 ---
 
-## 18. Deployment (Render & ngrok)
-
-### A. Deploy to Render (Two-Service Architecture)
+## 18. Deployment (Render)
 
 Two Blueprint options are provided and documented in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md):
-- **Option A — Free Demonstration ([`render.yaml`](render.yaml)):** Deploys both Node.js (`smart-mobility-web`) and Python ML (`smart-mobility-ml`) as free Render Web Services backed by MongoDB Atlas, protecting FastAPI `/predict` and `/history*` with a shared `ML_SERVICE_TOKEN` and increasing `ML_REQUEST_TIMEOUT_MS` to `85000` for free-tier ~60s cold starts (note Render's 750 shared workspace hours/month, 512 MB RAM, and 0.1 CPU limits).
-- **Option B — Reliable Paid Production ([`render.private.yaml`](render.private.yaml)):** Deploys `smart-mobility-ml` as a Render Private Service (`type: pserv`, requires paid instance plan) so only the Node.js Web Service can reach FastAPI over Render's private network.
+- **Option A — Free Demonstration ([`render.yaml`](render.yaml)):** Deploys both Node.js (`smart-mobility-web`) and Python ML (`smart-mobility-ml`) as free Render Web Services backed by a managed MySQL 8.x database, running `npm run migrate && npm run seed && npm start` on startup, protecting FastAPI `/predict` with `ML_SERVICE_TOKEN`, and requiring perimeter protection (`ALLOW_UNAUTHENTICATED_ADMIN=true` acknowledged).
+- **Option B — Reliable Paid Production ([`render.private.yaml`](render.private.yaml)):** Deploys `smart-mobility-ml` as a Render Private Service (`type: pserv`, requires paid instance plan) so only `smart-mobility-web` can reach FastAPI over Render's internal network.
 
-Both blueprints use `sync: false` for all secrets (`MONGODB_URI`, `JWT_SECRET`, `CORS_ORIGIN`, `ML_SERVICE_URL`, `ML_SERVICE_TOKEN`) so no credentials are committed.
-
-### B. Public Tunneling with ngrok (Local Development)
-
-To expose your local FastAPI server to remote clients or Postman via a secure public HTTPS URL:
-
-1. Install ngrok and authenticate:
-   ```bash
-   ngrok config add-authtoken <YOUR_NGROK_AUTHTOKEN>
-   ```
-2. In a second terminal, start the tunnel on port 8000:
-   ```bash
-   ngrok http 8000
-   ```
-3. Copy the public forwarding HTTPS URL (e.g. `https://xxxx.ngrok-free.app`).
-4. Test the remote endpoints in Postman (`https://xxxx.ngrok-free.app/predict`).
-
-> [!WARNING]
-> Only expose port `8000` (FastAPI). Never tunnel MongoDB port `27017` or expose database credentials.
+Both blueprints use `sync: false` for secrets (`DATABASE_URL`, `CORS_ORIGIN`, `ML_SERVICE_URL`, `ML_SERVICE_TOKEN`, `ALLOW_UNAUTHENTICATED_ADMIN`). Never expose unauthenticated Admin endpoints publicly without network/edge access control.
 
 ---
 

@@ -2,7 +2,6 @@
   async function apiRequest(path, options = {}) {
     const fetchOptions = {
       method: options.method || 'GET',
-      credentials: 'include',
       headers: {
         Accept: 'application/json',
         ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
@@ -56,17 +55,8 @@
   }
 
   const api = {
-    // Health
     getHealth: () => apiRequest('/api/health'),
 
-    // Auth
-    register: (data) => apiRequest('/api/auth/register', { method: 'POST', body: data }),
-    login: (data) => apiRequest('/api/auth/login', { method: 'POST', body: data }),
-    logout: () => apiRequest('/api/auth/logout', { method: 'POST' }),
-    getMe: () => apiRequest('/api/auth/me'),
-    updateProfile: (data) => apiRequest('/api/auth/me', { method: 'PATCH', body: data }),
-
-    // Predictions (Operator / Admin)
     getDashboardSummary: () => apiRequest('/api/predictions/dashboard-summary'),
     createPrediction: (data) => apiRequest('/api/predictions', { method: 'POST', body: data }),
     listPredictions: (params) => apiRequest(`/api/predictions${buildQueryString(params)}`),
@@ -76,12 +66,13 @@
     deletePrediction: (id) =>
       apiRequest(`/api/predictions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
-    // Rider simplified interface
-    getRiderInsights: () => apiRequest('/api/rider/insights'),
-    estimateRiderDemand: (data) => apiRequest('/api/rider/estimate', { method: 'POST', body: data }),
-
-    // Admin management
     listUsers: (params) => apiRequest(`/api/admin/users${buildQueryString(params)}`),
+    createUser: (data) => apiRequest('/api/admin/users', { method: 'POST', body: data }),
+    updateUser: (id, data) =>
+      apiRequest(`/api/admin/users/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: data
+      }),
     updateUserRole: (id, role) =>
       apiRequest(`/api/admin/users/${encodeURIComponent(id)}/role`, {
         method: 'PATCH',
