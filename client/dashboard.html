@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Dashboard — Smart Mobility Demand Forecasting</title>
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/css/styles.css">
+  <script defer src="/vendor/leaflet/leaflet.js"></script>
+  <script defer src="/js/common.js"></script>
+  <script defer src="/js/map.js"></script>
+  <script defer src="/js/pages/dashboard.js"></script>
+</head>
+<body>
+  <header id="app-header" class="app-header"></header>
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Admin Operations Dashboard</h1>
+        <p class="page-subtitle">Manage system-wide demand forecasts, prediction history, and user accounts.</p>
+      </div>
+      <div class="btn-row">
+        <a href="/predict" class="btn btn-primary">+ Make Prediction</a>
+        <a href="/history" class="btn btn-secondary">Prediction History</a>
+        <a href="/admin/users" class="btn btn-secondary">Manage Users</a>
+      </div>
+    </div>
+
+    <div id="dashboard-alert" class="alert hidden" role="alert"></div>
+
+    <section class="card">
+      <h2 class="card-title">System Health</h2>
+      <div id="health-status" class="btn-row"><span class="badge">Checking services...</span></div>
+    </section>
+
+    <div class="grid-kpis">
+      <article class="kpi-card">
+        <div class="kpi-label">Saved Predictions</div>
+        <div id="kpi-total" class="kpi-value">0</div>
+        <div class="kpi-meta">System-wide records</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Average Forecast Demand</div>
+        <div id="kpi-avg" class="kpi-value">0</div>
+        <div class="kpi-meta">Bicycle trips / hour</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Peak Forecast Observed</div>
+        <div id="kpi-peak" class="kpi-value">0</div>
+        <div class="kpi-meta">Bicycle trips / hour</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Increase Capacity Alerts</div>
+        <div id="kpi-increase" class="kpi-value">0</div>
+        <div class="kpi-meta">&ge; +15% vs baseline</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Managed Users</div>
+        <div id="kpi-users" class="kpi-value">0</div>
+        <div id="kpi-users-meta" class="kpi-meta">Loading...</div>
+      </article>
+    </div>
+
+    <section class="card">
+      <div class="page-header">
+        <div>
+          <h2 class="card-title">Trained Bergen Demand Heat Map (122 Stations)</h2>
+          <p class="page-subtitle">Red indicates higher pickup demand; green indicates lower demand.</p>
+        </div>
+        <div class="heatmap-controls">
+          <select id="dash-heatmap-dow" aria-label="Day of week">
+            <option value="all" selected>Overall Training Period</option>
+            <option value="0">Monday</option>
+            <option value="1">Tuesday</option>
+            <option value="2">Wednesday</option>
+            <option value="3">Thursday</option>
+            <option value="4">Friday</option>
+            <option value="5">Saturday</option>
+            <option value="6">Sunday</option>
+          </select>
+          <select id="dash-heatmap-hour" aria-label="Hour" disabled>
+            <option value="8" selected>08:00</option>
+            <option value="0">00:00</option>
+            <option value="6">06:00</option>
+            <option value="7">07:00</option>
+            <option value="9">09:00</option>
+            <option value="12">12:00</option>
+            <option value="15">15:00</option>
+            <option value="16">16:00</option>
+            <option value="17">17:00</option>
+            <option value="18">18:00</option>
+            <option value="21">21:00</option>
+          </select>
+        </div>
+      </div>
+      <div id="dashboard-heatmap" class="map-container"></div>
+      <div id="dashboard-heatmap-legend"></div>
+    </section>
+
+    <section class="card">
+      <div class="page-header">
+        <h2 class="card-title">Recent Predictions</h2>
+        <a href="/history" class="btn btn-secondary btn-sm">View Full History</a>
+      </div>
+      <div id="recent-container" class="table-wrap"></div>
+    </section>
+  </main>
+</body>
+</html>

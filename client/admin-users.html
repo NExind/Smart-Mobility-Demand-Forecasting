@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin User Management — Smart Mobility Demand Forecasting</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <script defer src="/js/common.js"></script>
+  <script defer src="/js/pages/admin-users.js"></script>
+</head>
+<body>
+  <header id="app-header" class="app-header"></header>
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Admin User Management</h1>
+        <p class="page-subtitle">Create users, edit details and roles, and toggle account status while keeping prediction history.</p>
+      </div>
+      <a href="/history" class="btn btn-secondary">System-Wide Predictions</a>
+    </div>
+
+    <div id="admin-alert" class="alert hidden" role="alert"></div>
+
+    <section class="card">
+      <h2 class="card-title">Create User</h2>
+      <form id="create-user-form" class="filter-bar" novalidate>
+        <div class="form-group">
+          <label for="create-name">Full Name</label>
+          <input id="create-name" name="name" type="text" required minlength="2" maxlength="100" placeholder="Jane Doe">
+        </div>
+        <div class="form-group">
+          <label for="create-email">Email Address</label>
+          <input id="create-email" name="email" type="email" required maxlength="254" placeholder="jane@example.com">
+        </div>
+        <div class="form-group">
+          <label for="create-role">Role</label>
+          <select id="create-role" name="role">
+            <option value="Rider" selected>Rider</option>
+            <option value="Operator">Operator</option>
+            <option value="Admin">Admin</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="create-status">Initial Status</label>
+          <select id="create-status" name="isActive">
+            <option value="true" selected>Active</option>
+            <option value="false">Deactivated</option>
+          </select>
+        </div>
+        <div class="btn-row">
+          <button id="create-user-btn" type="submit" class="btn btn-primary">+ Create User</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="edit-user-card" class="card hidden">
+      <div class="page-header">
+        <h2 class="card-title">Edit User Details</h2>
+        <button id="edit-cancel-btn" type="button" class="btn btn-secondary btn-sm">Cancel</button>
+      </div>
+      <form id="edit-user-form" class="filter-bar" novalidate>
+        <input id="edit-id" name="id" type="hidden">
+        <div class="form-group">
+          <label for="edit-name">Full Name</label>
+          <input id="edit-name" name="name" type="text" required minlength="2" maxlength="100">
+        </div>
+        <div class="form-group">
+          <label for="edit-email">Email Address</label>
+          <input id="edit-email" name="email" type="email" required maxlength="254">
+        </div>
+        <div class="form-group">
+          <label for="edit-role">Role</label>
+          <select id="edit-role" name="role">
+            <option value="Rider">Rider</option>
+            <option value="Operator">Operator</option>
+            <option value="Admin">Admin</option>
+          </select>
+        </div>
+        <div class="btn-row">
+          <button id="edit-save-btn" type="submit" class="btn btn-primary">Save Changes</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="card">
+      <form id="user-filter-form" class="filter-bar">
+        <div class="form-group">
+          <label for="u-search">Search Name or Email</label>
+          <input id="u-search" name="search" type="text" placeholder="Search users...">
+        </div>
+        <div class="form-group">
+          <label for="u-role">Role</label>
+          <select id="u-role" name="role">
+            <option value="">All Roles</option>
+            <option value="Admin">Admin</option>
+            <option value="Operator">Operator</option>
+            <option value="Rider">Rider</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="u-status">Status</label>
+          <select id="u-status" name="isActive">
+            <option value="">All Statuses</option>
+            <option value="true">Active</option>
+            <option value="false">Deactivated</option>
+          </select>
+        </div>
+        <div class="btn-row">
+          <button type="submit" class="btn btn-primary">Filter</button>
+          <button id="u-reset" type="button" class="btn btn-secondary">Reset</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="card">
+      <div id="users-table-wrap" class="table-wrap"></div>
+      <div id="users-pagination" class="pagination hidden">
+        <span id="users-page-info" class="page-subtitle"></span>
+        <div class="btn-row">
+          <button id="u-prev" type="button" class="btn btn-secondary btn-sm">Previous</button>
+          <button id="u-next" type="button" class="btn btn-secondary btn-sm">Next</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

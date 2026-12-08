@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Prediction Results — Smart Mobility Demand Forecasting</title>
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/css/styles.css">
+  <script defer src="/vendor/leaflet/leaflet.js"></script>
+  <script defer src="/js/common.js"></script>
+  <script defer src="/js/map.js"></script>
+  <script defer src="/js/pages/results.js"></script>
+</head>
+<body>
+  <header id="app-header" class="app-header"></header>
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Prediction Results</h1>
+        <p id="results-subtitle" class="page-subtitle">Loading forecast details...</p>
+      </div>
+      <div id="results-actions" class="btn-row">
+        <a href="/predict" class="btn btn-primary">New Prediction</a>
+        <a href="/history" class="btn btn-secondary">Prediction History</a>
+      </div>
+    </div>
+
+    <div id="results-alert" class="alert hidden" role="alert"></div>
+    <div id="warnings-box" class="alert alert-warning hidden" role="status"></div>
+
+    <section id="results-body" class="hidden">
+      <div class="grid-kpis">
+        <article class="kpi-card">
+          <div class="kpi-label">Predicted Hourly Trips</div>
+          <div id="res-trips" class="kpi-value">-</div>
+          <div id="res-context" class="kpi-meta">-</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-label">Recommended Capacity</div>
+          <div id="res-capacity" class="kpi-value">-</div>
+          <div id="res-concurrent" class="kpi-meta">-</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-label">Baseline Comparison</div>
+          <div id="res-diff" class="kpi-value">-</div>
+          <div id="res-baseline" class="kpi-meta">-</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-label">Demand Profile</div>
+          <div id="res-profile" class="kpi-value">-</div>
+          <div id="res-profile-avg" class="kpi-meta">-</div>
+        </article>
+      </div>
+
+      <section class="card">
+        <h2 class="card-title">Fleet Capacity Recommendation</h2>
+        <p id="res-rec-badge"></p>
+        <p id="res-profile-desc" class="page-subtitle"></p>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">Selected Location Context</h2>
+        <p id="res-location-value" class="page-subtitle">-</p>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">Bergen Forecast Demand Heat Map (122 Stations)</h2>
+        <p class="page-subtitle">Distributes this forecast across Bergen stations for the selected weekday and hour.</p>
+        <div id="results-heatmap" class="map-container"></div>
+        <div id="results-heatmap-legend"></div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">Station-Level Pickup Allocation</h2>
+        <p id="res-station-method" class="page-subtitle"></p>
+        <div id="stations-table-wrap" class="table-wrap"></div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">Model Training Coverage</h2>
+        <p id="res-training-period" class="page-subtitle"></p>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

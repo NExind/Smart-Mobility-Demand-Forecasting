@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Prediction History — Smart Mobility Demand Forecasting</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <script defer src="/js/common.js"></script>
+  <script defer src="/js/pages/history.js"></script>
+</head>
+<body>
+  <header id="app-header" class="app-header"></header>
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Prediction History</h1>
+        <p class="page-subtitle">System-wide prediction records sorted newest first.</p>
+      </div>
+      <a href="/predict" class="btn btn-primary">+ New Prediction</a>
+    </div>
+
+    <div id="history-alert" class="alert hidden" role="alert"></div>
+
+    <section class="card">
+      <form id="filter-form" class="filter-bar">
+        <div class="form-group">
+          <label for="filter-search">Search Title</label>
+          <input id="filter-search" name="search" type="text" placeholder="Search by title...">
+        </div>
+        <div class="form-group">
+          <label for="filter-date">Target Date</label>
+          <input id="filter-date" name="date" type="date">
+        </div>
+        <div class="form-group">
+          <label for="filter-profile">Demand Profile</label>
+          <select id="filter-profile" name="demandProfile">
+            <option value="">All Profiles</option>
+            <option value="Contextual demand profile 1">Contextual demand profile 1</option>
+            <option value="Contextual demand profile 2">Contextual demand profile 2</option>
+            <option value="Contextual demand profile 3">Contextual demand profile 3</option>
+            <option value="Contextual demand profile 4">Contextual demand profile 4</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="filter-recommendation">Recommendation</label>
+          <select id="filter-recommendation" name="recommendation">
+            <option value="">All Recommendations</option>
+            <option value="Increase bicycle availability">Increase bicycle availability</option>
+            <option value="Maintain current bicycle availability">Maintain current bicycle availability</option>
+            <option value="Reduce excess bicycle availability">Reduce excess bicycle availability</option>
+          </select>
+        </div>
+        <div class="btn-row">
+          <button type="submit" class="btn btn-primary">Apply</button>
+          <button id="filter-reset" type="button" class="btn btn-secondary">Reset</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="card">
+      <div id="history-table-wrap" class="table-wrap"></div>
+      <div id="pagination-bar" class="pagination hidden">
+        <span id="pagination-info" class="page-subtitle"></span>
+        <div class="btn-row">
+          <button id="prev-page" type="button" class="btn btn-secondary btn-sm">Previous</button>
+          <button id="next-page" type="button" class="btn btn-secondary btn-sm">Next</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

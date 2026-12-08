@@ -1,0 +1,27 @@
+{
+  "name": "smart-mobility-demand-forecasting",
+  "version": "1.0.0",
+  "description": "Full-stack Smart Mobility Demand Forecasting app with Express, MySQL, Leaflet, and FastAPI.",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node --watch server/server.js",
+    "migrate": "node server/db.js",
+    "seed": "node server/db.js",
+    "ml": "uvicorn main:app --host 127.0.0.1 --port 8000",
+    "test": "node --test server/tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "leaflet": "^1.9.4",
+    "mysql2": "^3.26.1"
+  },
+  "devDependencies": {
+    "supertest": "^7.1.0"
+  }
+}
